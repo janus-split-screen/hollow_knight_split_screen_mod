@@ -9,16 +9,16 @@ Download `hollow-knight-split-screen-installer.zip` from the [newest release](ht
 
 | System | |
 | --- | --- |
-| Windows | Double click `Install.bat`. If Windows warns about an unknown program: *More info*, *Run anyway* |
-| macOS | Double click `Install.command`. If macOS refuses: *System Settings*, *Privacy & Security*, *Open Anyway* |
-| Linux, Steam Deck | Run `bash install.sh` in the unpacked folder |
+| Windows | Double click `install_windows.bat`. If Windows warns about an unknown program: *More info*, *Run anyway* |
+| macOS | Double click `install_mac.command`. If macOS refuses: *System Settings*, *Privacy & Security*, *Open Anyway* |
+| Linux, Steam Deck | Run `bash install_linux.sh` in the unpacked folder |
 
 That's all: the installer finds the game (Steam or GOG), puts [BepInEx 5](https://github.com/BepInEx/BepInEx) and the newest version of
 the mod in, backs up your saves once, and on Linux and macOS sets the Steam launch options (it asks you to close Steam for that).
 Start the game as usual.
 
 - **Update:** run the installer again.
-- **Remove:** `Install.bat -Uninstall`, or `bash install.sh --uninstall`.
+- **Remove:** `install_windows.bat -Uninstall`, `bash install_mac.command --uninstall` or `bash install_linux.sh --uninstall`.
 - **Not found:** the installer asks for the game's folder. It can also be given: `-GameDir "D:\Games\..."` or `--game-dir "..."`.
 
 Your saves: what you do together is saved in player 1's normal save file.

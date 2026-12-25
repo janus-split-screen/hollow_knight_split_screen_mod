@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests installer/install.sh (Linux and macOS) against stand-ins for Steam and the game. Downloads the real BepInEx.
+# Tests installer/install_linux.sh (Linux and macOS) against stand-ins for Steam and the game. Downloads the real BepInEx.
 # Nothing outside a temporary folder is touched.
 set -u
 REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -26,7 +26,7 @@ make_game() { # name linux|windows|macos launch-options|none
   } > "$V"
 }
 # Nothing to download from, and no GitHub login: the copy of the mod beside the installer is used.
-run() { HOME="$H" XDG_DATA_HOME= XDG_CONFIG_HOME= GH_TOKEN= GH_CONFIG_DIR="$T/no-gh" NO_STEAM_CHECK=1 OS_NAME=$OSN MOD_URL="file://$T/nothing" bash "$T/pkg/install.sh" --yes "$@"; }
+run() { HOME="$H" XDG_DATA_HOME= XDG_CONFIG_HOME= GH_TOKEN= GH_CONFIG_DIR="$T/no-gh" NO_STEAM_CHECK=1 OS_NAME=$OSN MOD_URL="file://$T/nothing" bash "$T/pkg/install_linux.sh" --yes "$@"; }
 option() { awk -v id="\"$APPID\"" 'index($0, id) { a=1 } a && /"LaunchOptions"/ { sub(/^[ \t]*"LaunchOptions"[ \t]*/, ""); print; exit }' "$V"; }
 installed() { cmp -s "$G/BepInEx/plugins/SplitScreen.dll" "$T/pkg/SplitScreen.dll"; }
 

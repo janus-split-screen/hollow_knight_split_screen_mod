@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Installs the Split Screen mod on Linux (also Steam Deck) and macOS: finds the game, puts BepInEx and the newest
+# Installs the Split Screen mod on Linux (also Steam Deck) and, started by install_mac.command, on macOS: finds the game, puts BepInEx and the newest
 # version of the mod in, and sets the Steam launch options. Run it again to update. What differs per game is in game.conf.
 # Keep it working with macOS's bash 3.2.
 set -u
 
 usage() {
   cat <<EOF
-Usage: bash install.sh [options]
+Usage: bash install_linux.sh [options]
   --game-dir DIR     the game's folder, if it isn't found by itself
   --uninstall        take the mod out again
   --from FILE        install this SplitScreen.dll instead of downloading the newest one
@@ -19,7 +19,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 conf() { sed -n "s/^$1=//p" "$HERE/game.conf" | tr -d '\r' | head -n 1; }
 NAME=$(conf NAME) REPO=$(conf REPO) APPID=$(conf APPID) FOLDER=$(conf FOLDER)
 EXE_WIN=$(conf EXE_WIN) EXE_LINUX=$(conf EXE_LINUX) SAVES=$(conf SAVES)
-[ -n "$NAME" ] && [ -n "$APPID" ] || { echo "game.conf is missing beside install.sh. Unpack the whole installer first."; exit 1; }
+[ -n "$NAME" ] && [ -n "$APPID" ] || { echo "game.conf is missing beside install_linux.sh. Unpack the whole installer first."; exit 1; }
 
 BEPINEX=5.4.23.6
 BEPINEX_URL=${BEPINEX_URL:-https://github.com/BepInEx/BepInEx/releases/download/v$BEPINEX}
@@ -145,7 +145,7 @@ fetch_mod() {
     say "It can't be downloaded right now. Using the version that came with this installer."
     return
   fi
-  die "The mod can't be downloaded. Check the internet connection, or download SplitScreen.dll yourself and run: bash install.sh --from SplitScreen.dll"
+  die "The mod can't be downloaded. Check the internet connection, or download SplitScreen.dll yourself and run: bash install_linux.sh --from SplitScreen.dll"
 }
 
 install_bepinex() { # folder build

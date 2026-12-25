@@ -168,7 +168,7 @@ try {
             Set-BepInExConfig $dir
             New-Item -ItemType Directory -Force -Path (Join-Path $dir 'BepInEx\plugins') | Out-Null
             Copy-Item -LiteralPath $mod -Destination $plugin -Force
-        } catch { Fail "Can't write to $dir. Close the game and try again; if it is under Program Files, right click Install.bat and Run as administrator.`n$($_.Exception.Message)" }
+        } catch { Fail "Can't write to $dir. Close the game and try again; if it is under Program Files, right click install_windows.bat and Run as administrator.`n$($_.Exception.Message)" }
         Write-Host 'The mod is installed.'
     }
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }

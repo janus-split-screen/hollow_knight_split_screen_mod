@@ -1,4 +1,4 @@
-# Tests installer\install.ps1 against a stand-in for Steam and the game. Downloads the real BepInEx. It points the
+# Tests installer\install_windows.ps1 against a stand-in for Steam and the game. Downloads the real BepInEx. It points the
 # Steam entry of the registry at a temporary folder while it runs, so it is meant for a test machine.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -22,15 +22,15 @@ Set-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -Name SteamPath -Value $stea
 $env:MOD_URL = 'http://127.0.0.1:9/nothing'; $env:GH_TOKEN = ''; $env:GH_CONFIG_DIR = Join-Path $t 'no-gh'
 $plugin = Join-Path $game 'BepInEx\plugins\SplitScreen.dll'
 try {
-    Write-Host '== Windows, through Install.bat'
-    & cmd /c "`"$(Join-Path $t 'pkg\Install.bat')`" -Yes"
+    Write-Host '== Windows, through install_windows.bat'
+    & cmd /c "`"$(Join-Path $t 'pkg\install_windows.bat')`" -Yes"
     Check 'exit code' ($LASTEXITCODE -eq 0)
     Check 'finds the game and installs' ((Test-Path $plugin) -and (Get-Content $plugin) -eq 'the mod')
     Check 'loader' ((Test-Path (Join-Path $game 'winhttp.dll')) -and (Test-Path (Join-Path $game 'BepInEx\core\BepInEx.dll')))
     Check 'hidden manager object' ((Get-Content (Join-Path $game 'BepInEx\config\BepInEx.cfg') -Raw) -match 'HideManagerGameObject = true')
-    & cmd /c "`"$(Join-Path $t 'pkg\Install.bat')`" -Yes"
+    & cmd /c "`"$(Join-Path $t 'pkg\install_windows.bat')`" -Yes"
     Check 'a second run works' ($LASTEXITCODE -eq 0)
-    & cmd /c "`"$(Join-Path $t 'pkg\Install.bat')`" -Uninstall -Yes"
+    & cmd /c "`"$(Join-Path $t 'pkg\install_windows.bat')`" -Uninstall -Yes"
     Check 'uninstall' (($LASTEXITCODE -eq 0) -and -not (Test-Path (Join-Path $game 'BepInEx')) -and -not (Test-Path (Join-Path $game 'winhttp.dll')) -and (Test-Path (Join-Path $game $conf.EXE_WIN)))
 } finally { Remove-Item $t -Recurse -Force -ErrorAction SilentlyContinue }
 if ($failed) { Write-Host 'Something failed.'; exit 1 }
