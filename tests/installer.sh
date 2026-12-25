@@ -25,8 +25,10 @@ make_game() { # name linux|windows|macos launch-options|none
     printf '\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n'
   } > "$V"
 }
-# Nothing to download from, and no GitHub login: the copy of the mod beside the installer is used.
-run() { HOME="$H" XDG_DATA_HOME= XDG_CONFIG_HOME= GH_TOKEN= GH_CONFIG_DIR="$T/no-gh" NO_STEAM_CHECK=1 OS_NAME=$OSN MOD_URL="file://$T/nothing" bash "$T/pkg/install_linux.sh" --yes "$@"; }
+# Nothing to download from, and no GitHub login: the copy of the mod beside the installer is used. A login can be in the
+# system's keyring, where an empty config folder doesn't hide it, so "gh" is replaced by one that fails.
+mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
+run() { PATH="$T/bin:$PATH" HOME="$H" XDG_DATA_HOME= XDG_CONFIG_HOME= NO_STEAM_CHECK=1 OS_NAME=$OSN MOD_URL="file://$T/nothing" bash "$T/pkg/install_linux.sh" --yes "$@"; }
 option() { awk -v id="\"$APPID\"" 'index($0, id) { a=1 } a && /"LaunchOptions"/ { sub(/^[ \t]*"LaunchOptions"[ \t]*/, ""); print; exit }' "$V"; }
 installed() { cmp -s "$G/BepInEx/plugins/SplitScreen.dll" "$T/pkg/SplitScreen.dll"; }
 
