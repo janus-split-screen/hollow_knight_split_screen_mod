@@ -26,7 +26,7 @@ This mod lets you play Hollow Knight in Split-Screen with up to 4 players.
 
 If you are on Linux or SteamOS, install easily with [Janus Split Screen](https://janus-split-screen.org).
 
-For Windows/Mac/Linux, download [silksong-split-screen-installer.zip](https://github.com/janus-split-screen/hollow_knight_split_screen_mod/releases/latest/download/hollow-knight-split-screen-installer.zip) from the latest release and run the installer for your operating system (install_windows.bat, install_linux.sh, install_mac.command).
+For Windows/Mac/Linux, download [hollow-knight-split-screen-installer.zip](https://github.com/janus-split-screen/hollow_knight_split_screen_mod/releases/latest/download/hollow-knight-split-screen-installer.zip) from the latest release and run the installer for your operating system (install_windows.bat, install_linux.sh, install_mac.command).
 
 Alternatively, SplitScreen.dll can be loaded with with BepInEx.
 
