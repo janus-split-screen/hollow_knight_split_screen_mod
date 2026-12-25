@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../common.props" />
+  <PropertyGroup><AssemblyName>SplitScreen</AssemblyName></PropertyGroup>
+</Project>

@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <HkPath Condition="'$(HkPath)' == ''">$(HOME)/.local/share/hk_dev/game</HkPath>
+    <Managed>$(HkPath)/hollow_knight_Data/Managed</Managed>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <NoWarn>$(NoWarn);CS0436;MSB3277;CS0649</NoWarn>
+    <DebugType>embedded</DebugType>
+    <PathMap>$(MSBuildThisFileDirectory)=/src/</PathMap>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="Krafs.Publicizer" Version="2.2.1" PrivateAssets="all" />
+    <Publicize Include="Assembly-CSharp" IncludeCompilerGeneratedMembers="false" IncludeVirtualMembers="false" />
+    <Publicize Include="PlayMaker" IncludeCompilerGeneratedMembers="false" IncludeVirtualMembers="false" />
+    <Reference Include="Assembly-CSharp;Assembly-CSharp-firstpass;PlayMaker;TeamCherry.TK2D;TeamCherry.SharedUtils;TeamCherry.Localization;netstandard;Unity.TextMeshPro" HintPath="$(Managed)/%(Identity).dll" Private="false" />
+    <Reference Include="UnityEngine;UnityEngine.CoreModule;UnityEngine.Physics2DModule;UnityEngine.AudioModule;UnityEngine.AnimationModule;UnityEngine.IMGUIModule;UnityEngine.InputLegacyModule;UnityEngine.ParticleSystemModule;UnityEngine.ScreenCaptureModule;UnityEngine.ImageConversionModule;UnityEngine.UI;UnityEngine.UIModule;UnityEngine.TextRenderingModule" HintPath="$(Managed)/%(Identity).dll" Private="false" />
+    <Reference Include="BepInEx;0Harmony" HintPath="$(HkPath)/BepInEx/core/%(Identity).dll" Private="false" />
+  </ItemGroup>
+</Project>

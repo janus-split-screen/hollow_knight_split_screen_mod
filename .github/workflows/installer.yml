@@ -1,0 +1,19 @@
+name: installer
+on:
+  push:
+    paths: ['installer/**', 'tests/installer.*', '.github/workflows/installer.yml']
+  workflow_dispatch:
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os != 'Windows'
+        run: /bin/bash tests/installer.sh
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tests/installer.ps1
