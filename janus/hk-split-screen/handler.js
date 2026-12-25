@@ -3,10 +3,6 @@
 // (Game.localMultiplayer), which gets every player's controller. One shared view that splits when the players
 // are far apart.
 //
-// The handler "hollow-knight" of the handler hub is something else: a game for every player, connected by the
-// HKMultiplayer mod. Both can be installed. Janus takes the first folder by name, and "hk-..." comes before
-// "hollow-knight"; take this folder away to have the other one back. Both use the same saves of a profile.
-//
 // - Janus's own BepInEx loads the mod, in the per-session mirror: the Steam install is never written. A BepInEx
 //   in the install, and its mods, stay out of these sessions (mirrorExclude).
 // - Saves are in the Wine prefix, which every profile has for itself (isolation "full").
