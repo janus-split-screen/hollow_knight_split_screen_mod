@@ -30,7 +30,8 @@ MOD_URL=${MOD_URL:-https://github.com/$REPO/releases/latest/download/SplitScreen
 OS=${OS_NAME:-$(uname -s)}
 MARK=BepInEx/.installed-by-splitscreen
 
-GAME_DIR= UNINSTALL= FROM= OPTIONS=yes ASK=yes
+GAME_DIR= UNINSTALL= FROM= OPTIONS=yes ASK=yes IN_TERMINAL=
+ARGS=("$@")
 while [ $# -gt 0 ]; do
   case $1 in
     --game-dir) GAME_DIR=${2:?--game-dir needs a folder}; shift ;;
@@ -38,18 +39,52 @@ while [ $# -gt 0 ]; do
     --from) FROM=${2:?--from needs a file}; shift ;;
     --no-launch-options) OPTIONS= ;;
     --yes) ASK= ;;
+    --in-terminal) IN_TERMINAL=yes ;; # set by the script itself, below
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option $1"; usage; exit 1 ;;
   esac
   shift
 done
-[ -t 0 ] || ASK=
+
 
 say() { printf '%s\n' "$*"; }
 die() { printf '\n%s\n' "$*" >&2; exit 1; }
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/splitscreen.XXXXXX") || die "Can't make a temporary folder."
 trap 'rm -rf -- "$TMP"' EXIT
+
+# Started from a file manager there is no terminal: nothing would be seen and nothing could be asked. Open one.
+popup() {
+  if command -v kdialog >/dev/null 2>&1; then kdialog --title "Split Screen installer" --msgbox "$1"
+  elif command -v zenity >/dev/null 2>&1; then zenity --info --no-wrap --title "Split Screen installer" --text "$1"
+  elif command -v xmessage >/dev/null 2>&1; then xmessage "$1"
+  elif command -v notify-send >/dev/null 2>&1; then notify-send "Split Screen installer" "$1"
+  fi 2>/dev/null
+}
+open_terminal() {
+  local term run started="$TMP/started"
+  run=(bash -c ': 2>/dev/null > "$0"; bash "$@"; echo; read -r -p "Press Enter to close this window." _; exit 0' "$started" "$HERE/install_linux.sh" --in-terminal ${ARGS[@]+"${ARGS[@]}"})
+  for term in "${TERMINAL:-}" xdg-terminal-exec konsole gnome-terminal ptyxis kgx xfce4-terminal mate-terminal lxterminal tilix kitty alacritty foot wezterm x-terminal-emulator xterm; do
+    [ -n "$term" ] && command -v "$term" >/dev/null 2>&1 || continue
+    case ${term##*/} in
+      xdg-terminal-exec|kitty|foot) "$term" "${run[@]}" ;;
+      gnome-terminal|ptyxis) "$term" -- "${run[@]}" ;;
+      xfce4-terminal|mate-terminal) "$term" -x "${run[@]}" ;;
+      wezterm) "$term" start -- "${run[@]}" ;;
+      lxterminal) "$term" -e "$(printf '%q ' "${run[@]}")" ;;
+      *) "$term" -e "${run[@]}" ;;
+    esac && return 0
+    # Whatever it says on closing: once the script has run in it, no other terminal is opened.
+    [ ! -e "$started" ] || return 0
+  done
+  return 1
+}
+if [ "$OS" != Darwin ] && [ -n "$ASK" ] && [ -z "$IN_TERMINAL" ] && [ ! -t 0 ] && [ ! -t 1 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  open_terminal && exit 0
+  popup "No terminal program was found. Open a terminal in this folder and run:  bash install_linux.sh"
+  exit 1
+fi
+[ -t 0 ] || ASK=
 
 # ---- finding the game --------------------------------------------------------------------
 
@@ -136,10 +171,6 @@ fetch_mod() {
   fi
   say "Looking for the newest version of the mod..."
   if get "$MOD_URL" "$MOD" 2>/dev/null && [ -s "$MOD" ]; then say "Downloaded it."; return; fi
-  # While the repository is private, only GitHub's own tool can get at it, for those who have access.
-  if command -v gh >/dev/null 2>&1 && gh release download -R "$REPO" -p SplitScreen.dll -O "$MOD" --clobber >/dev/null 2>&1 && [ -s "$MOD" ]; then
-    say "Downloaded it (with your GitHub login)."; return
-  fi
   if [ -f "$HERE/SplitScreen.dll" ]; then
     cp "$HERE/SplitScreen.dll" "$MOD"
     say "It can't be downloaded right now. Using the version that came with this installer."

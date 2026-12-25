@@ -34,27 +34,16 @@ Game.hostNote = "The game is saved in this profile";
 
 // --- The mod: the newest release of its repository -------------------------------
 // Looked up at every launch and kept in ~/.local/share/janus/mods/; offline, the one from last time is used.
-// While the repository is private only GitHub's own tool can get at it: log in with "gh auth login".
 const REPO = "janus-split-screen/hollow_knight_split_screen_mod";
 const modDir = ctx => ctx.profilesDir.replace(/\/profiles\/?$/, "") + `/mods/${ctx.appid}/split-screen`;
 
 // The newest release: {tag, to(path): downloads its SplitScreen.dll}.
 function newest() {
-  try {
-    const r = Janus.fetchJson(`https://api.github.com/repos/${REPO}/releases/latest`, {timeout: 10});
-    const a = r.assets.find(a => a.name === "SplitScreen.dll");
-    const sha = (a.digest || "").replace(/^sha256:/, "");
-    return {tag: r.tag_name, to: p => Janus.download(a.browser_download_url, p,
-            sha ? {sha256: sha, label: "Split Screen " + r.tag_name} : {label: "Split Screen " + r.tag_name})};
-  } catch (e) {
-    const gh = args => {
-      const r = Janus.run(["gh", "release", ...args, "-R", REPO], {timeout: 60});
-      if (r.code !== 0) throw new Error(r.stderr.trim() || e.message);
-      return r.stdout;
-    };
-    const tag = JSON.parse(gh(["view", "--json", "tagName"])).tagName;
-    return {tag, to: p => gh(["download", tag, "-p", "SplitScreen.dll", "-O", p, "--clobber"])};
-  }
+  const r = Janus.fetchJson(`https://api.github.com/repos/${REPO}/releases/latest`, {timeout: 10});
+  const a = r.assets.find(a => a.name === "SplitScreen.dll");
+  const opts = {label: "Split Screen " + r.tag_name}, sha = (a.digest || "").replace(/^sha256:/, "");
+  if (sha) opts.sha256 = sha;
+  return {tag: r.tag_name, to: p => Janus.download(a.browser_download_url, p, opts)};
 }
 
 // Path of the newest SplitScreen.dll there is.
@@ -75,7 +64,7 @@ function fetchMod(ctx) {
   } catch (e) {
     if (!have)
       throw new Error(`The Split Screen mod couldn't be downloaded from github.com/${REPO}: ${e.message} ` +
-                  "Check the internet connection. While the repository is private, log in with \"gh auth login\".");
+                  "Check the internet connection.");
     Janus.warn(`Couldn't look for a newer Split Screen mod; using ${have}.`);
   }
   return dll;

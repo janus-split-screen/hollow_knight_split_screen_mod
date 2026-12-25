@@ -72,13 +72,6 @@ function Get-Mod($to) {
         Invoke-WebRequest -Uri $modUrl -OutFile $to -UseBasicParsing
         Write-Host 'Downloaded it.'; return
     } catch {}
-    # While the repository is private, only GitHub's own tool can get at it, for those who have access.
-    if (Get-Command gh -ErrorAction SilentlyContinue) {
-        $ErrorActionPreference = 'Continue'
-        & gh release download -R $conf.REPO -p SplitScreen.dll -O $to --clobber 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $to)) { Write-Host 'Downloaded it (with your GitHub login).'; return }
-        $ErrorActionPreference = 'Stop'
-    }
     $bundled = Join-Path $PSScriptRoot 'SplitScreen.dll'
     if (Test-Path -LiteralPath $bundled) {
         Copy-Item -LiteralPath $bundled -Destination $to

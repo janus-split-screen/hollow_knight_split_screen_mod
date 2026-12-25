@@ -25,10 +25,9 @@ make_game() { # name linux|windows|macos launch-options|none
     printf '\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n'
   } > "$V"
 }
-# Nothing to download from, and no GitHub login: the copy of the mod beside the installer is used. A login can be in the
-# system's keyring, where an empty config folder doesn't hide it, so "gh" is replaced by one that fails.
-mkdir "$T/bin"; printf '#!/bin/sh\nexit 1\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
-run() { PATH="$T/bin:$PATH" HOME="$H" XDG_DATA_HOME= XDG_CONFIG_HOME= NO_STEAM_CHECK=1 OS_NAME=$OSN MOD_URL="file://$T/nothing" bash "$T/pkg/install_linux.sh" --yes "$@"; }
+# Nothing to download from: the copy of the mod beside the installer is used.
+mkdir "$T/bin"
+run() { HOME="$H" XDG_DATA_HOME= XDG_CONFIG_HOME= NO_STEAM_CHECK=1 OS_NAME=$OSN MOD_URL="file://$T/nothing" bash "$T/pkg/install_linux.sh" --yes "$@"; }
 option() { awk -v id="\"$APPID\"" 'index($0, id) { a=1 } a && /"LaunchOptions"/ { sub(/^[ \t]*"LaunchOptions"[ \t]*/, ""); print; exit }' "$V"; }
 installed() { cmp -s "$G/BepInEx/plugins/SplitScreen.dll" "$T/pkg/SplitScreen.dll"; }
 
@@ -60,6 +59,15 @@ else
   run; check "loader" 'installed && [ -f "$G/winhttp.dll" ] && [ ! -e "$G/run_bepinex.sh" ]'
   check "launch option" '[ "$(option)" = "\"WINEDLLOVERRIDES=\\\"winhttp=n,b\\\" PROTON_LOG=1 %command%\"" ]'
   run --uninstall; check "uninstall" '[ "$(option)" = "\"PROTON_LOG=1 %command%\"" ] && [ ! -e "$G/winhttp.dll" ]'
+
+  echo "== Started from a file manager: no terminal"; make_game files linux none
+  # No real terminal may open: the desktop is hidden, and every name the installer knows is a stand-in.
+  for n in xdg-terminal-exec konsole gnome-terminal ptyxis kgx xfce4-terminal mate-terminal lxterminal tilix kitty alacritty foot wezterm x-terminal-emulator xterm; do
+    printf '#!/bin/sh\necho %s >> "%s"\nexit 1\n' "$n" "$T/terminal.log" > "$T/bin/$n"; chmod +x "$T/bin/$n"
+  done
+  printf '#!/bin/sh\nshift\necho opened >> "%s"\n"$@"\nexit 1\n' "$T/terminal.log" > "$T/bin/fake-terminal"; chmod +x "$T/bin/fake-terminal"
+  PATH="$T/bin:$PATH" HOME="$H" XDG_DATA_HOME= XDG_CONFIG_HOME= NO_STEAM_CHECK=1 DISPLAY=:none WAYLAND_DISPLAY= TERMINAL="$T/bin/fake-terminal" MOD_URL="file://$T/nothing" bash "$T/pkg/install_linux.sh" </dev/null >/dev/null 2>&1
+  check "opens one terminal, only one, and installs there" '[ "$(cat "$T/terminal.log")" = opened ] && installed'
 
   echo "== BepInEx and another mod already there"; make_game other linux none
   mkdir -p "$G/BepInEx/core" "$G/BepInEx/plugins" "$G/BepInEx/config"; : > "$G/BepInEx/core/BepInEx.dll"; : > "$G/libdoorstop.so"; : > "$G/BepInEx/plugins/Other.dll"

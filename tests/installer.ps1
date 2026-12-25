@@ -18,8 +18,8 @@ Set-Content (Join-Path $t 'pkg\SplitScreen.dll') 'the mod'
 New-Item -Path 'HKCU:\Software\Valve\Steam' -Force | Out-Null
 Set-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -Name SteamPath -Value $steam
 
-# Nothing to download from, and no GitHub login: the copy of the mod beside the installer is used.
-$env:MOD_URL = 'http://127.0.0.1:9/nothing'; $env:GH_TOKEN = ''; $env:GH_CONFIG_DIR = Join-Path $t 'no-gh'
+# Nothing to download from: the copy of the mod beside the installer is used.
+$env:MOD_URL = 'http://127.0.0.1:9/nothing'
 $plugin = Join-Path $game 'BepInEx\plugins\SplitScreen.dll'
 try {
     Write-Host '== Windows, through install_windows.bat'
