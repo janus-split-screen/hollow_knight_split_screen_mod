@@ -13,7 +13,7 @@ This mod lets you play Hollow Knight in Split-Screen with up to 4 players.
 
 # Features
 
-<img width="480" height="270" alt="silksong_split_screenshot" src="media/screenshot.png" />
+<img width="480" height="270" alt="hollow knight diagonal split screenshot" src="media/screenshot.png" />
 
 - Players can join and leave mid-game at any time. Join by pressing "Start" with a second controller.
 - Each player gets a unique color.
