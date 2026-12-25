@@ -1,18 +1,20 @@
-// Hollow Knight, all in one game - Unity 6 (Mono), Windows build under Proton. The game has no multiplayer; co-op
-// comes from the Split Screen mod, which is downloaded from its repository (newest release): up to 4 players in ONE game
+// Hollow Knight, all in one game - Unity 6 (Mono). The game has no multiplayer; co-op comes from the Split Screen
+// mod, which is downloaded from its repository (newest release): up to 4 players in ONE game
 // (Game.localMultiplayer), which gets every player's controller. One shared view that splits when the players
 // are far apart.
 //
+// - Works with the build Steam installed: the native Linux one, or the Windows one under Proton (onGameResolved).
 // - Janus's own BepInEx loads the mod, in the per-session mirror: the Steam install is never written. A BepInEx
 //   in the install, and its mods, stay out of these sessions (mirrorExclude).
-// - Saves are in the Wine prefix, which every profile has for itself (isolation "full").
+// - Every profile has its own home and Wine prefix, and so its own saves (isolation "full").
 // - Goldberg: the game starts without Steam, so nothing here can reach the real achievements or the Steam Cloud.
 // - The mod's options changed in the game are kept per profile (keepOptions): the mirror is rebuilt at every launch.
 // - The mod skips the questions of the very first start (language, picture size, brightness).
 // - Steam Input mode has no reliable order of the controllers, so it is off.
 Game.appid = 367520;
-Game.minimumJanusVersion = "1.0.4";
+Game.minimumJanusVersion = "1.0.5";
 Game.name = "Hollow Knight";
+// The Windows build's file, so that Janus gives a never-started one its first run; onGameResolved has the last word.
 Game.exeName = "hollow_knight.exe";
 Game.maxPlayers = 4;
 Game.localMultiplayer = true;
@@ -24,7 +26,8 @@ Game.steamInput = false;
 Game.goldberg = true;
 // Put there by onMirrorReady, before Janus installs BepInEx and the plugin.
 Game.bepinexPlugins = ["~/.local/share/janus/mods/367520/split-screen/SplitScreen.dll"];
-Game.mirrorExclude = ["BepInEx", "winhttp.dll", "doorstop_config.ini", ".doorstop_version", "changelog.txt"];
+Game.mirrorExclude = ["BepInEx", "winhttp.dll", "libdoorstop.so", "run_bepinex.sh", "doorstop_config.ini",
+                      ".doorstop_version", "changelog.txt", "unity.lock"];
 Game.hostPlayer = 1;
 Game.hostNote = "The game is saved in this profile";
 
@@ -83,41 +86,49 @@ Game.launchMessage =
   "To leave a room, everybody goes to the same exit. " +
   "Options and leaving: in the pause menu.";
 
-const DATA = "drive_c/users/steamuser/AppData/LocalLow/Team Cherry/Hollow Knight";
+// Where a build keeps its saves.
+const LINUX_DATA = ".config/unity3d/Team Cherry/Hollow Knight";
+const WINDOWS_DATA = "drive_c/users/steamuser/AppData/LocalLow/Team Cherry/Hollow Knight";
 const slots = dir => Janus.glob(`${dir}/user[1-4].dat`);
 
 Game.profileInfo = function (ctx) {
-  const n = slots(`${ctx.saveRoot}/compatdata/pfx/${DATA}`).length;
+  const dirs = [`${ctx.saveRoot}/compatdata/pfx/${WINDOWS_DATA}`, `${ctx.saveRoot}/home/${LINUX_DATA}`];
+  if (!Janus.exists(`${ctx.installDir}/hollow_knight.exe`)) dirs.reverse();
+  const n = slots(dirs[0]).length || slots(dirs[1]).length;
   return n ? `${n} saved ${n === 1 ? "game" : "games"}` : "No saves yet";
 };
 
 function importSave(ctx) {
   const who = ctx.options.importSave;
   if (who === "Nobody" || (who !== "Every player 1" && !ctx.profile.owner)) return;
-  const dst = `${ctx.winePrefix}/${DATA}`;
+  const dst = ctx.isProton ? `${ctx.winePrefix}/${WINDOWS_DATA}` : `${ctx.home}/${LINUX_DATA}`;
   if (slots(dst).length) return;
-  // The Windows build's saves, else those of the Linux build: the files are the same.
-  const src = [`${ctx.installDir}/../../compatdata/${ctx.appid}/pfx/${DATA}`, "~/.config/unity3d/Team Cherry/Hollow Knight"].find(d => slots(d).length);
+  // The saves of the installed build, else those of the other one: the files are the same.
+  const real = [`~/${LINUX_DATA}`, `${ctx.installDir}/../../compatdata/${ctx.appid}/pfx/${WINDOWS_DATA}`];
+  if (ctx.isProton) real.reverse();
+  const src = real.find(d => slots(d).length);
   if (!src) { Janus.warn("No save of Hollow Knight found to copy. A new game starts."); return; }
   Janus.mkdir(dst);
   for (const f of slots(src)) Janus.copy(f, `${dst}/${f.split("/").pop()}`);
   Janus.log(`saves copied from ${src}`);
 }
 
-// The mod's options file lives in the profile's Wine prefix; the mirror gets a link to it.
+// The mod's options file lives in the profile's home or Wine prefix; the mirror gets a link to it.
 function keepOptions(ctx) {
-  const name = "splitscreen.coop.cfg", dir = `${ctx.winePrefix}/drive_c/splitscreen`;
+  const name = "splitscreen.coop.cfg";
+  const dir = ctx.isProton ? `${ctx.winePrefix}/drive_c/splitscreen` : `${ctx.home}/.config/splitscreen-hollowknight`;
   Janus.mkdir(dir);
   if (!Janus.exists(`${dir}/${name}`)) Janus.writeFile(`${dir}/${name}`, "");
   Janus.mkdir(`${ctx.gameDir}/BepInEx/config`);
   Janus.symlink(`${dir}/${name}`, `${ctx.gameDir}/BepInEx/config/${name}`);
 }
 
-// Janus takes the Proton version from the Wine prefix that Steam makes at the first start.
+// Which build is installed. Janus takes the Proton version from the Wine prefix that Steam makes at the first start.
 Game.onGameResolved = function (info) {
+  if (info.isNative) return {exeName: "hollow_knight.x86_64"};
   if (!info.isProton)
-    Janus.error("This needs the Windows version of Hollow Knight. In Steam: Properties, Compatibility, force a " +
-                "Proton version. Then start the game once from Steam, up to the title screen, and quit it again.");
+    Janus.error("Start Hollow Knight once from Steam, up to the title screen, quit it again, then start it here.");
+  return {exeName: "hollow_knight.exe"};
 };
 
 Game.onMirrorReady = function (ctx) {
@@ -130,8 +141,8 @@ Game.play = function (ctx) {
   // Steam's "don't look at this controller" lists (Janus started from Steam) name the same Xbox pad
   // that Janus's virtual ones pretend to be. null removes them: for Proton an empty list of exceptions
   // means "no controllers at all".
-  ctx.env.SDL_GAMECONTROLLER_IGNORE_DEVICES = null;
-  ctx.env.SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT = null;
+  ctx.env.SDL_GAMECONTROLLER_IGNORE_DEVICES = ctx.isProton ? null : "";
+  ctx.env.SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT = ctx.isProton ? null : "";
   // The hub's handler found this game freezing within minutes through gamescope's WSI layer (Unity 6 waits for
   // a picture that never gets finished), and not without it.
   ctx.env.ENABLE_GAMESCOPE_WSI = "0";
