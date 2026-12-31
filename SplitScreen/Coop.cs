@@ -39,7 +39,7 @@ public class Slot {
     public int Index; // position in Coop.Slots
     public int Id;    // which player this is: keeps their number and colour when somebody else leaves
     public InputDevice Pad;
-    public bool PadLost;
+    public bool PadLost, Joining; // Joining: still holding the button they came in with
     public HeroActions Actions;
     public HeroController Hero;
     public Presence State;
@@ -219,6 +219,7 @@ public static class Coop {
         s.Vitals.PrevHealth = s.Vitals.Health;
         s.Vitals.AtBench = s.Vitals.Invincible = s.Vitals.DisablePause = false;
         s.Actions = Controls.Build(s.Pad);
+        s.Joining = true;
         Slots.Add(s);
         Routing.Adopt(hero);
         Use(s.Index);

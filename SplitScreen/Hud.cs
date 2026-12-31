@@ -19,6 +19,20 @@ public class Hud : MonoBehaviour {
 
     private void Update() => Panel.Tick();
 
+    private float told;
+
+    /// On the title screen, or in the game for those whom a launcher takes straight there.
+    private void News() {
+        if (SplitScreen.Update.Newer == null || told > 20f) return;
+        var gm = GameManager.UnsafeInstance;
+        if (gm == null || gm.gameState is not (GameState.MAIN_MENU or GameState.PLAYING)) return;
+        Setup();
+        told += Time.unscaledDeltaTime;
+        var c = new Color(1f, 1f, 1f, Mathf.Clamp01((20f - told) / 2f));
+        Label(new Rect(0, 24 * Unit, Screen.width, 36 * Unit), $"Split Screen {SplitScreen.Update.Newer} is out. Please update the mod", 28, c);
+        Label(new Rect(0, 62 * Unit, Screen.width, 28 * Unit), $"Run the installer again, or get it from github.com/{SplitScreen.Update.Repo}/releases", 20, c);
+    }
+
     private static float Unit => Screen.height / 1080f;
 
     private void Label(Rect r, string s, int size, Color c, TextAnchor at = TextAnchor.MiddleCenter) {
@@ -32,6 +46,7 @@ public class Hud : MonoBehaviour {
 
     private void OnGUI() {
         if (Event.current.type != EventType.Repaint) return;
+        News();
         if (Launch.Missing != null) { Setup(); Label(new Rect(0, Screen.height - 140 * Unit, Screen.width, 40 * Unit), Launch.Missing, 28, Color.white); }
         if (!Coop.Joined) return;
         var gm = GameManager.UnsafeInstance;

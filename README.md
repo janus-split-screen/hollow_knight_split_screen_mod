@@ -21,6 +21,7 @@ This mod lets you play Hollow Knight in Split-Screen with up to 4 players.
 - Zoom out/in with the D-pad.
 - Revive dead players by sacrificing half your masks.
 - 100% local multiplayer means there is no lag, and no multiplayer desyncs.
+- A notice on the main menu when a newer version is out. The mod asks GitHub once at start and downloads nothing. Turn it off under `[Updates]` in `BepInEx/config/splitscreen.coop.cfg`.
 
 # Install
 

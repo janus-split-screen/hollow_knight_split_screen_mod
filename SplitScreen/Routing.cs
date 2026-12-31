@@ -79,7 +79,9 @@ public static class Routing {
         return null;
     }
 
-    public static Slot Talking => Coop.Slots.Find(s => s.Talker != null);
+    /// Who is busy with something. Whoever only sits on a bench comes after the others, or they would have
+    /// to close the messages of the others' scenes.
+    public static Slot Talking => Coop.Slots.Find(s => s.Talker != null && !(s.Talker is Fsm f && f.Name.StartsWith("Bench Control"))) ?? Coop.Slots.Find(s => s.Talker != null);
 
     // ---- scenes ----------------------------------------------------------------------------
 
@@ -110,8 +112,9 @@ public static class Routing {
     private static void Pin(Fsm f, Binding b, FsmEvent e) {
         if (b.Kind != Kind.World) return;
         if (b.Pin != null) { if (Held(b.Pin)) return; pins.Remove(b); b.Pin = null; }
-        // Benches overhear everything. What means nothing to them doesn't seat anybody, so they stay free for the others.
-        if (e != null && f.Name.StartsWith("Bench Control") && !Heeds(f, e)) return;
+        // Much is announced to the whole room, as when somebody sits down on a bench. What means nothing to the one
+        // that hears it claims nobody, or whoever sits there is taken for the one the next scene is about.
+        if (e != null && !Heeds(f, e)) return;
         Slot by = Sender >= 0 && Sender < Coop.Slots.Count ? Coop.Slots[Sender] : null;
         if (by == null && Running != null && Running != f && bindings.TryGetValue(Running, out var from)) by = from.Pin ?? from.Slot;
         if (by == null || !Held(by) || !Stages(f, b)) return;
@@ -152,6 +155,7 @@ public static class Routing {
         }
         if (b.Pin != null && Held(b.Pin)) return b.Pin;
         if (Holding(f, b) is { } held) return held;
+        if (spawner != null && Coop.Slots.Contains(spawner)) return spawner;
         if (Toucher != null) return Toucher;
         for (var t = b.At; owned.Count > 0 && t != null; t = t.parent) if (owned.TryGetValue(t.gameObject, out var o) && Coop.Slots.Contains(o)) return o;
         if (b.At != null && b.At.name == "Spa Region" && f.Name is "Heal HP" or "Heal Soul" && Bathers(b.At.gameObject) is { Count: > 0 } wet) return wet[0];
@@ -230,6 +234,36 @@ public static class Routing {
         private static void Finalizer(Slot __state) => striker = __state;
     }
 
+    // A lifeblood seed gives its mask a while after it was struck, by a timer of its own, or at once if the
+    // room is left before that. Either way it is for whoever struck it.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Slot> seeds = new(); // by what waits for the room to be left
+
+    [HarmonyPatch(typeof(ScuttlerControl), nameof(ScuttlerControl.Hit))]
+    private static class SeedPatch {
+        private static void Prefix(ScuttlerControl __instance, HitInstance damageInstance, out (bool alive, int cur, int sender) __state) {
+            __state = (__instance.alive, Coop.Cur, Sender);
+            if (!Coop.Joined || damageInstance.Source == null) return;
+            if ((Coop.Of(damageInstance.Source.transform) ?? OwnerOf(damageInstance.Source.transform)) is { } s) { Coop.Use(s.Index); Sender = s.Index; }
+        }
+        private static void Postfix(ScuttlerControl __instance, (bool alive, int cur, int sender) __state) {
+            if (!Coop.Joined || !__state.alive || __instance.alive) return;
+            var waiting = (AccessTools.Field(typeof(GameManager), "UnloadingLevel").GetValue(GameManager.instance) as Delegate)?.GetInvocationList();
+            if (waiting is { Length: > 0 } && waiting[waiting.Length - 1] is var last && last.Method.Name.Contains("<Heal>") && last.Target != null) seeds.Add(last.Target, Coop.Current);
+        }
+        private static void Finalizer((bool alive, int cur, int sender) __state) { if (!Coop.Joined) return; Sender = __state.sender; Coop.Use(__state.cur); }
+    }
+
+    [HarmonyPatch]
+    private static class SeedLeftPatch {
+        private static IEnumerable<MethodBase> TargetMethods() => AccessTools.FirstInner(typeof(ScuttlerControl), t => t.GetMethods(AccessTools.all).Any(m => m.Name.Contains("<Heal>b__")))
+            .GetMethods(AccessTools.all).Where(m => m.Name.Contains("<Heal>b__"));
+        private static void Prefix(object __instance, out (int cur, int sender) __state) {
+            __state = (Coop.Cur, Sender);
+            if (Coop.Joined && seeds.TryGetValue(__instance, out var s) && Coop.Slots.Contains(s)) { Coop.Use(s.Index); Sender = s.Index; }
+        }
+        private static void Finalizer((int cur, int sender) __state) { if (!Coop.Joined) return; Sender = __state.sender; Coop.Use(__state.cur); }
+    }
+
     /// Guards hold their shield towards the nearest Knight, block on both sides, and strike back the way they face. Whoever struck gets the answer.
     private static void Turn(Fsm f, Slot s) {
         if (f.Name != "ZombieShieldControl" || f.GameObject == null || f.ActiveStateName is not { } now || !now.StartsWith("Shield ")) return;
@@ -264,6 +298,7 @@ public static class Routing {
             __state = default;
             if (!Coop.Joined) return true;
             if (fsmEvent != null && fsmEvent.Name == "BG CLOSE") Rules.GatesClose();
+            if (fsmEvent != null && fsmEvent.Name.StartsWith("QUAKE FALL") && !Scenery.Hears(__instance, fsmEvent.Name)) return false;
             // Somebody is joining, and their Knight comes in a scene of its own. The others haven't gone anywhere.
             if (Coop.Pending != null && fsmEvent != null && fsmEvent.Name == "LEVEL LOADED" && (__instance.GameObject == null || Coop.Of(__instance.GameObject.transform) != Coop.Pending)) return false;
             // The others' old companions have been dismissed by now, so this one has only just been called.
@@ -507,6 +542,7 @@ public static class Routing {
                     case RestBench b: b.heroCtrl = Coop.Current.Hero; break;
                     case SteepSlope p: p.hc = Coop.Current.Hero; break;
                     case EnviroRegion e: e.heroCtrl = Coop.Current.Hero; break;
+                    case WalkArea w: w.heroCtrl = Coop.Current.Hero; w.activated = false; break;
                 }
             return go;
         }
@@ -560,6 +596,8 @@ public static class Routing {
             if (!Coop.Joined || routine == null) return;
             var type = routine.GetType();
             if (type.DeclaringType == typeof(GameManager) && type.Name.StartsWith("<PlayerDeadFromHazard>")) { routine = Coop.Wrap(Coop.Current, Rules.HazardAlone(Coop.Current)); return; }
+            // Cutscenes that hold "the" Knight for a while belong to whoever set them off, after their first pause too.
+            if (type.DeclaringType == typeof(BridgeLever) || type.DeclaringType == typeof(BossSequenceDoor) || type.DeclaringType == typeof(ScuttlerControl) && type.Name.StartsWith("<Heal>")) { routine = Coop.Wrap(Coop.Current, routine); return; }
             if (type.DeclaringType != typeof(HeroController)) return;
             if (!self.TryGetValue(type, out var f)) self[type] = f = AccessTools.Field(type, "<>4__this");
             if (f?.GetValue(routine) is not HeroController h || Coop.Of(h) is not { } s) return;
@@ -608,19 +646,29 @@ public static class Routing {
 
     // ---- things that fly about ---------------------------------------------------------------
 
+    // What is spawned starts up before the pool hands it over, and a used one is still down as its last
+    // owner's. A fireball decides then which way to fly, by the way "the" Knight faces.
+    private static Slot spawner; // who is letting loose what is being spawned
+
     [HarmonyPatch(typeof(ObjectPool), nameof(ObjectPool.Spawn), typeof(GameObject), typeof(Transform), typeof(Vector3), typeof(Quaternion))]
     private static class SpawnPatch {
+        private static void Prefix(out Slot __state) {
+            __state = spawner;
+            // What a spell lets loose in turn belongs to whoever cast it.
+            if (Coop.Joined) spawner = Sender >= 0 && Sender < Coop.Slots.Count ? Coop.Slots[Sender] : spawner ?? (Running?.GameObject is { } go && go != null ? OwnerOf(go.transform) : null);
+        }
         private static void Postfix(GameObject __result) {
             if (!Coop.Joined || __result == null) return;
-            if (Sender >= 0) owned[__result] = Coop.Slots[Sender]; else owned.Remove(__result);
+            if (spawner != null) owned[__result] = spawner; else owned.Remove(__result);
         }
+        private static void Finalizer(Slot __state) => spawner = __state;
     }
 
     /// Scripts that keep looking for "the" Knight.
     [HarmonyPatch]
     private static class SeekPatch {
         private static IEnumerable<MethodBase> TargetMethods() {
-            foreach (var t in new[] { typeof(Walker), typeof(LineOfSightDetector), typeof(ScuttlerControl), typeof(GeoControl), typeof(SoulOrb), typeof(KnightHatchling), typeof(GrassCut), typeof(WalkArea) })
+            foreach (var t in new[] { typeof(Walker), typeof(LineOfSightDetector), typeof(ScuttlerControl), typeof(GeoControl), typeof(SoulOrb), typeof(KnightHatchling), typeof(GrassCut), typeof(SlopePlat) })
                 foreach (var n in new[] { "Update", "FixedUpdate" })
                     if (t.GetMethod(n, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly) is { } m) yield return m;
         }
@@ -636,6 +684,9 @@ public static class Routing {
                 case GeoControl g: g.hero = s.Hero; break;
                 case SoulOrb b: b.target = s.Hero.transform; break;
                 case ScuttlerControl c: c.hero = s.Hero.transform; break;
+                case SlopePlat p: // goes by whoever stands on it
+                    var on = p.GetComponentInChildren<Collider2D>();
+                    p.hero = ((on != null ? Coop.Slots.Find(x => x.Alive && x.Hero.col2d.IsTouching(on)) : null) ?? s).Hero.gameObject; break;
             }
         }
         private static void Finalizer(Scope __state) => Back(__state);

@@ -555,6 +555,7 @@ public static class Rules {
         var lead = Coop.Slots[0];
         if (room != gm.sceneName) { room = gm.sceneName; trails.Clear(); doors = null; moved = false; Star = null; gathered = -99f; foreach (var s in Coop.Slots) s.HasSafe = false; }
         if (Coop.Playing) Routing.Float();
+        Scenery.Light();
         if (Time.time >= bath) { bath = Time.time + 0.5f; Routing.Bathe(); }
         if (healed.Count > 0 && lead.Hero != null && Coop.Playing) {
             foreach (var s in healed) if (s.Hero != null && Coop.Slots.Contains(s)) Coop.As(s, () => { int was = Routing.Sender; Routing.Sender = s.Index; try { s.Hero.proxyFSM.SendEvent("HeroCtrl-Healed"); } finally { Routing.Sender = was; } });

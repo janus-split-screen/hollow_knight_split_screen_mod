@@ -91,6 +91,9 @@ public static class Controls {
     private static bool Start(InputDevice d) => d.GetControl(InputControlType.Start).WasPressed || d.GetControl(InputControlType.Menu).WasPressed
         || d.GetControl(InputControlType.Options).WasPressed || d.GetControl(InputControlType.Plus).WasPressed;
 
+    private static bool Holding(InputDevice d) => d.GetControl(InputControlType.Start).IsPressed || d.GetControl(InputControlType.Menu).IsPressed
+        || d.GetControl(InputControlType.Options).IsPressed || d.GetControl(InputControlType.Plus).IsPressed;
+
     public static void Tick() {
         if (gm.inputHandler == null) return;
         var p1 = gm.inputHandler.inputActions;
@@ -131,7 +134,7 @@ public static class Controls {
         foreach (var d in InputManager.Devices) {
             if (!Free(d) || !Start(d)) continue;
             var lost = Coop.Slots.Find(s => s.Index > 0 && !s.Pad.IsAttached);
-            if (lost != null) { lost.Pad = d; lost.PadLost = false; lost.Actions.Device = d; Plugin.Log.LogInfo($"Player {lost.Id + 1} continues on {d.Name}"); }
+            if (lost != null) { lost.Pad = d; lost.PadLost = false; lost.Actions.Device = d; lost.Joining = true; Plugin.Log.LogInfo($"Player {lost.Id + 1} continues on {d.Name}"); }
             else if (!Coop.Playing || !Coop.Join(d)) continue;
             if (!not.Contains(d)) not.Add(d); // this press must not pause the game as well
             swallow = Time.frameCount + 1;
@@ -190,8 +193,10 @@ public static class Controls {
 
     /// Called after InputHandler.Update: the other players' pause buttons.
     public static void WatchPause(InputHandler ih) {
-        if (!Coop.Joined || !ih.acceptingInput || !ih.pauseAllowed || Swallow) return;
+        if (!Coop.Joined) return;
+        foreach (var s in Coop.Slots) if (s.Joining && (s.Pad == null || !Holding(s.Pad) && !s.Actions.pause.IsPressed)) s.Joining = false;
+        if (!ih.acceptingInput || !ih.pauseAllowed || Swallow) return;
         if (gm.gameState != GameState.PLAYING || PlayerData.instance.disablePause) return; // while paused player 1's set listens to everybody
-        foreach (var s in Coop.Slots) if (s.Index > 0 && s.Actions != null && s.Actions.pause.WasPressed) { gm.StartCoroutine(gm.PauseGameToggle()); return; }
+        foreach (var s in Coop.Slots) if (s.Index > 0 && !s.Joining && s.Actions != null && s.Actions.pause.WasPressed) { gm.StartCoroutine(gm.PauseGameToggle()); return; }
     }
 }
