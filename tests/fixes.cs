@@ -16,6 +16,7 @@ public static class Snip {
             ("dive floor, bystander", Bystander), ("dive floor, two divers", TwoDivers), ("shade gate", ShadeGate), ("walking area", Walking),
             ("bridge lever", Lever), ("Godhome cage", Cage), ("Godhome boss door", Door), ("dark rooms", Light), ("sloping platform", Slope), ("platform that carries", Carried),
             ("Godhome fight", Fight), ("spell pickup, P1 on the bench", () => Pickup(1)), ("spell pickup, P2 on the bench", () => Pickup(0)),
+            ("spell pickup, P2 by the bench", () => Pickup(0, false)), ("spell pickup, P1 by the bench", () => Pickup(1, false)),
             ("spell pickup, P1 down", () => PickupDown(1)), ("spell pickup, P2 down", () => PickupDown(0)), ("left behind the gate", LeftBehind),
             ("look-alikes of P1", () => Drown(0)), ("look-alikes of P2", () => Drown(1)), ("teleport P1", () => Teleport(0)), ("teleport P2", () => Teleport(1)),
             ("lifeblood seed, P2", () => Seed(1)), ("lifeblood seed, P1", () => Seed(0)), ("update notice", Notice), ("spikes again, P2", () => Spikes(1)), ("spikes again, P1", () => Spikes(0)), ("inventory", Inventory), ("death before the others are in", Early), ("safety net", Net), ("no pause over an inventory", NoPause),
@@ -269,20 +270,20 @@ public static class Snip {
 
     /// The other player sits on the bench while player i takes Vengeful Spirit: the scene is about player i, and
     /// the other one comes along past the gate that shuts the taker in.
-    static IEnumerator Pickup(int i) {
+    static IEnumerator Pickup(int i, bool sits = true) {
         ForAll(d => { d.fireballLevel = 0; d.hasSpell = false; d.shaman = 2; });
         yield return Temple();
         var at = (Vector2)Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None).First(f => f.FsmName == "Vengeful Spirit" && f.name == "Vengeful Spirit").transform.position;
         var bench = (Vector2)GameObject.Find("BoneBench").transform.position;
-        Stand(1 - i, bench.x, bench.y + 1f); yield return Wait(1f); yield return Tap(1 - i, "", 0, 1, 0.3f); yield return Wait(2f);
+        Stand(1 - i, bench.x, bench.y + 1f); yield return Wait(1f); if (sits) yield return Tap(1 - i, "", 0, 1, 0.3f); yield return Wait(2f);
         var sat = At(1 - i);
         Hero(i).transform.position = new Vector3(at.x, at.y, Hero(i).transform.position.z);
         yield return Wait(16f);
         bool taken = Hero(i).controlReqlinquished && At(i).x > at.x + 10f, along = At(1 - i).x > Gate().position.x && Vector2.Distance(At(1 - i), sat) > 1f;
         yield return Tap(i, "A"); yield return Wait(5f); yield return Tap(i, "X"); yield return Wait(5f); // the message, then getting up
-        Check(taken && along && !Hero(i).controlReqlinquished && Hero(i).renderer.enabled, "Vengeful Spirit is about P" + (i + 1) + " who takes it, and the sitting one comes along (taken " + taken + ", along " + along + ")");
+        Check(taken && along && !Hero(i).controlReqlinquished && Hero(i).renderer.enabled, "Vengeful Spirit is about P" + (i + 1) + " who takes it, and the " + (sits ? "sitting" : "standing") + " one comes along (taken " + taken + ", along " + along + ")");
         var from = At(1 - i); yield return Tap(1 - i, "", -1, 0, 0.5f); yield return Wait(0.5f);
-        Check(At(1 - i).x < from.x - 1f && !Coop.Slots[1 - i].Hero.controlReqlinquished, "who came off the bench that way can walk (" + from + " to " + At(1 - i) + ")");
+        Check(At(1 - i).x < from.x - 1f && !Coop.Slots[1 - i].Hero.controlReqlinquished, "who " + (sits ? "came off the bench" : "was fetched from beside it") + " that way can walk (" + from + " to " + At(1 - i) + ")");
         ForAll(d => { d.isInvincible = false; d.atBench = false; });
     }
 
