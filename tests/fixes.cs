@@ -16,6 +16,8 @@ public static class Snip {
             ("dive floor, bystander", Bystander), ("dive floor, two divers", TwoDivers), ("shade gate", ShadeGate), ("walking area", Walking),
             ("bridge lever", Lever), ("Godhome cage", Cage), ("Godhome boss door", Door), ("dark rooms", Light), ("sloping platform", Slope), ("platform that carries", Carried),
             ("Godhome fight", Fight), ("spell pickup, P1 on the bench", () => Pickup(1)), ("spell pickup, P2 on the bench", () => Pickup(0)),
+            ("spell pickup, P1 down", () => PickupDown(1)), ("spell pickup, P2 down", () => PickupDown(0)), ("left behind the gate", LeftBehind),
+            ("look-alikes of P1", () => Drown(0)), ("look-alikes of P2", () => Drown(1)), ("teleport P1", () => Teleport(0)), ("teleport P2", () => Teleport(1)),
             ("lifeblood seed, P2", () => Seed(1)), ("lifeblood seed, P1", () => Seed(0)), ("update notice", Notice), ("joining", Joining) };
         foreach (var (name, test) in all) {
             int before = Harness.Errors.Count;
@@ -192,7 +194,8 @@ public static class Snip {
         yield return Enter("Crossroads_ShamanTemple", "left1");
     }
 
-    /// The other player sits on the bench while player i takes Vengeful Spirit: the scene is about player i.
+    /// The other player sits on the bench while player i takes Vengeful Spirit: the scene is about player i, and
+    /// the other one comes along past the gate that shuts the taker in.
     static IEnumerator Pickup(int i) {
         ForAll(d => { d.fireballLevel = 0; d.hasSpell = false; d.shaman = 2; });
         yield return Temple();
@@ -202,10 +205,74 @@ public static class Snip {
         var sat = At(1 - i);
         Hero(i).transform.position = new Vector3(at.x, at.y, Hero(i).transform.position.z);
         yield return Wait(16f);
-        bool taken = Hero(i).controlReqlinquished && At(i).x > at.x + 10f, left = Vector2.Distance(At(1 - i), sat) < 1f;
+        bool taken = Hero(i).controlReqlinquished && At(i).x > at.x + 10f, along = At(1 - i).x > Gate().position.x && Vector2.Distance(At(1 - i), sat) > 1f;
         yield return Tap(i, "A"); yield return Wait(5f); yield return Tap(i, "X"); yield return Wait(5f); // the message, then getting up
-        Check(taken && left && !Hero(i).controlReqlinquished && Hero(i).renderer.enabled, "Vengeful Spirit is about P" + (i + 1) + " who takes it, while the other sits (taken " + taken + ", other left " + left + ")");
+        Check(taken && along && !Hero(i).controlReqlinquished && Hero(i).renderer.enabled, "Vengeful Spirit is about P" + (i + 1) + " who takes it, and the sitting one comes along (taken " + taken + ", along " + along + ")");
+        var from = At(1 - i); yield return Tap(1 - i, "", -1, 0, 0.5f); yield return Wait(0.5f);
+        Check(At(1 - i).x < from.x - 1f && !Coop.Slots[1 - i].Hero.controlReqlinquished, "who came off the bench that way can walk (" + from + " to " + At(1 - i) + ")");
         ForAll(d => { d.isInvincible = false; d.atBench = false; });
+    }
+
+    static Transform Gate() => GameObject.Find("Bone Gate").transform;
+    static bool Shut() => GameObject.Find("Bone Gate").GetComponent<Collider2D>() is { enabled: true };
+
+    /// The other one is down when the spell is taken: their body comes along.
+    static IEnumerator PickupDown(int i) {
+        ForAll(d => { d.fireballLevel = 0; d.hasSpell = false; d.shaman = 2; d.isInvincible = false; });
+        yield return Temple();
+        var at = (Vector2)Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None).First(f => f.FsmName == "Vengeful Spirit" && f.name == "Vengeful Spirit").transform.position;
+        Stand(1 - i, 30f, 10f); yield return Wait(1f);
+        Coop.As(Coop.Slots[1 - i], () => Hero(1 - i).StartCoroutine(Rules.DieAlone(Coop.Slots[1 - i]))); yield return Wait(1f);
+        Hero(i).transform.position = new Vector3(at.x, at.y, Hero(i).transform.position.z);
+        yield return Wait(16f);
+        Check(Coop.Slots[1 - i].State == Presence.Dead && At(1 - i).x > Gate().position.x, "P" + (2 - i) + ", down when the spell is taken, is taken along and stays down (" + Coop.Slots[1 - i].State + " " + At(1 - i) + ")");
+        yield return Tap(i, "A"); yield return Wait(5f); yield return Tap(i, "X"); yield return Wait(5f);
+        Rules.Appear(Coop.Slots[1 - i], Coop.Slots[1 - i].Safe);
+        ForAll(d => d.isInvincible = false);
+    }
+
+    /// A save on which somebody has been left behind the gate, as earlier versions did.
+    static IEnumerator LeftBehind() {
+        ForAll(d => { d.fireballLevel = 0; d.hasSpell = false; d.shaman = 2; });
+        yield return Temple();
+        bool before = Shut();
+        ForAll(d => { d.fireballLevel = 1; d.hasSpell = true; });
+        yield return Temple(); yield return Wait(3f);
+        Check(before && !Shut(), "the gate in the Ancestral Mound opens for who has the spell and is on the wrong side (shut without spell " + before + ", now " + Shut() + ")");
+    }
+
+    /// From the pause menu, opened by player i.
+    static IEnumerator Teleport(int i) {
+        yield return Go("Town", "left1");
+        Stand(0, 143f, 14f); Stand(1, 165f, 14f); yield return Wait(1f);
+        if (i == 0) { yield return Tap(0, "A"); yield return Wait(1.5f); } // so that the controller is player 1's
+        var to = At(1 - i);
+        yield return Tap(i, "S"); yield return Wait(1.5f);
+        MenuButton("Cheats and Fixes"); yield return Wait(0.5f);
+        MenuButton("Teleport " + Launch.Name(i) + " to " + Launch.Name(1 - i)); yield return Wait(2f);
+        Check(!GameManager.instance.isPaused && Vector2.Distance(At(i), to) < 2f && Vector2.Distance(At(1 - i), to) < 1f, "P" + (i + 1) + " teleports to the other from the pause menu (" + At(i) + " to " + to + ")");
+    }
+    static void MenuButton(string text) => UIManager.instance.pauseMenuScreen.GetComponentsInChildren<Menu.Entry>(false)
+        .First(e => e.GetComponentInChildren<UnityEngine.UI.Text>().text == text).Item(1);
+
+    static int Ghosts() => Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None).Count(f => f.name.StartsWith("Knight Acid Death") || f.name.StartsWith("Knight Spike Death"));
+
+    /// Player i falls into spikes and acid, and goes down. Their look-alikes don't stay.
+    static IEnumerator Drown(int i) {
+        yield return Go("Town", "left1");
+        Stand(0, 143f, 14f); Stand(1, 148f, 14f); yield return Wait(1f);
+        var s = Coop.Slots[i];
+        foreach (var (hazard, what) in new[] { (2, "spikes"), (3, "acid"), (3, "acid") }) { // as TakeDamage counts them
+            Coop.As(s, () => { var d = PlayerData.instance; d.isInvincible = false; d.health = 5; d.equippedCharm_5 = false; s.Hero.cState.invulnerable = false; s.Hero.SetHazardRespawn(s.Hero.transform.position, true);
+                s.Hero.TakeDamage(s.Hero.gameObject, CollisionSide.bottom, 1, hazard); });
+            yield return Wait(0.2f);
+            Check(Ghosts() == 1, "P" + (i + 1) + " falls into " + what + ": one look-alike (" + Ghosts() + ")");
+            yield return Wait(4f);
+        }
+        Check(Ghosts() == 0, "and none is left afterwards (" + Ghosts() + ")");
+        Coop.As(s, () => s.Hero.StartCoroutine(Rules.DieAlone(s))); yield return Wait(3f);
+        Check(Ghosts() == 0, "nor after going down (" + Ghosts() + ")");
+        Rules.Appear(s, s.Safe);
     }
 
     static IEnumerator Strike(int i, ScuttlerControl seed) {

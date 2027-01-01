@@ -12,7 +12,7 @@ public enum Toughness { Off, Light, Normal, Hard }
 public enum ExitRule { WaitForEverybody, FirstPlayer }
 public enum Divider { Diagonal, Straight }
 
-[BepInPlugin("splitscreen.coop", "Split Screen", "0.5.4")]
+[BepInPlugin("splitscreen.coop", "Split Screen", "0.5.5")]
 public class Plugin : BaseUnityPlugin {
     public static ManualLogSource Log;
     public static ConfigEntry<bool> KeyboardOnly, Split, DynamicZoom, CheckUpdates;
@@ -27,6 +27,20 @@ public class Plugin : BaseUnityPlugin {
 
     private void Awake() {
         Log = Logger;
+        var outdated = Trouble.Outdated();
+        if (outdated != null) Log.LogWarning($"The game is version {outdated}. Split Screen is made for {Trouble.Needed} or newer: please update the game");
+        // Half a mod does more harm than none, so it is all or nothing, and the title screen says which.
+        var harmony = new Harmony("splitscreen.coop");
+        bool loaded = false;
+        try { loaded = Load(harmony); } catch (System.Exception e) { Log.LogError(e); }
+        if (!loaded) {
+            harmony.UnpatchSelf();
+            Log.LogError("Split Screen could not load. The errors above say why");
+        }
+        if (outdated != null || !loaded) Trouble.Tell(outdated, !loaded, Info.Metadata.Version);
+    }
+
+    private bool Load(Harmony harmony) {
         Launch.Read(System.Environment.GetCommandLineArgs());
         KeyboardOnly = Config.Bind("Players", "Player 1 uses keyboard only", false, "Frees player 1's controller for somebody else.");
         var first = new[] { Tint.White, Tint.Red, Tint.Green, Tint.Gold };
@@ -45,12 +59,19 @@ public class Plugin : BaseUnityPlugin {
 
         CheckUpdates = Config.Bind("Updates", "Say when there is a newer version", true, "Asks github.com at every start. Nothing is downloaded or installed by itself.");
 
+        // One class at a time, so that the log names everything that doesn't fit this game.
+        int failed = 0;
+        foreach (var type in typeof(Plugin).Assembly.GetTypes())
+            try { harmony.CreateClassProcessor(type).Patch(); }
+            catch (System.Exception e) { failed++; Log.LogError($"Couldn't apply {type.FullName}: {e}"); }
+        if (failed > 0) return false;
+
         var go = new GameObject("SplitScreen") { hideFlags = HideFlags.HideAndDontSave };
         DontDestroyOnLoad(go);
         go.AddComponent<EarlyDriver>(); go.AddComponent<LateDriver>(); go.AddComponent<Hud>();
         if (CheckUpdates.Value) EarlyDriver.Instance.StartCoroutine(Update.Check(Info.Metadata.Version));
-        new Harmony("splitscreen.coop").PatchAll(typeof(Plugin).Assembly);
         Log.LogInfo("Split Screen loaded");
+        return true;
     }
 }
 

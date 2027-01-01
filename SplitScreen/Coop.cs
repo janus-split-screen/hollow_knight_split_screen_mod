@@ -85,7 +85,7 @@ public static class Coop {
     public static int Cur { get; private set; }
     public static Slot Current => Slots[Cur];
     public static Slot Pending; // joining: their Knight is being loaded
-    public static bool Pausing; // the pause menu was opened by somebody other than player 1
+    public static Slot Pauser; // who has opened the pause menu
 
     /// How players who have left were doing. Forgotten when somebody rests.
     public static readonly Dictionary<int, Vitals> Left = new();

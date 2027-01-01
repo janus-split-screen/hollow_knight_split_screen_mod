@@ -23,7 +23,7 @@ public class Hud : MonoBehaviour {
 
     /// On the title screen, or in the game for those whom a launcher takes straight there.
     private void News() {
-        if (SplitScreen.Update.Newer == null || told > 20f) return;
+        if (SplitScreen.Update.Newer == null || told > 20f || Trouble.Showing) return;
         var gm = GameManager.UnsafeInstance;
         if (gm == null || gm.gameState is not (GameState.MAIN_MENU or GameState.PLAYING)) return;
         Setup();

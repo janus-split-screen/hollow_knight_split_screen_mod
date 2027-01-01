@@ -657,11 +657,20 @@ public static class Routing {
             // What a spell lets loose in turn belongs to whoever cast it.
             if (Coop.Joined) spawner = Sender >= 0 && Sender < Coop.Slots.Count ? Coop.Slots[Sender] : spawner ?? (Running?.GameObject is { } go && go != null ? OwnerOf(go.transform) : null);
         }
-        private static void Postfix(GameObject __result) {
+        private static void Postfix(GameObject prefab, GameObject __result) {
             if (!Coop.Joined || __result == null) return;
+            if (HeroController.UnsafeInstance is { } h && (prefab == h.spikeDeathPrefab || prefab == h.acidDeathPrefab)) EarlyDriver.Instance.StartCoroutine(Expire(__result));
             if (spawner != null) owned[__result] = spawner; else owned.Remove(__result);
         }
         private static void Finalizer(Slot __state) => spawner = __state;
+    }
+
+    /// What is left of a Knight in spikes or acid goes when the game says that it puts "the" Knight back, which
+    /// it never does for somebody who comes back while the others play on. Without this they pile up.
+    private static System.Collections.IEnumerator Expire(GameObject remains) {
+        yield return new WaitForSeconds(0.8f);
+        if (remains == null || !remains.activeSelf) yield break;
+        foreach (var f in remains.GetComponentsInChildren<PlayMakerFSM>()) f.SendEvent("HAZARD RELOAD");
     }
 
     /// Scripts that keep looking for "the" Knight.

@@ -152,7 +152,7 @@ public static class Controls {
         foreach (var s in Coop.Slots) {
             if (s.Index == 0 || s.Pad == null) continue;
             if (s.Pad.IsAttached) s.PadLost = false;
-            else if (!s.PadLost && Coop.Playing) { s.PadLost = true; Plugin.Log.LogInfo($"Player {s.Id + 1} lost their controller"); gm.StartCoroutine(gm.PauseGameToggle()); }
+            else if (!s.PadLost && Coop.Playing) { s.PadLost = true; Plugin.Log.LogInfo($"Player {s.Id + 1} lost their controller"); Coop.Pauser = s; gm.StartCoroutine(gm.PauseGameToggle()); }
         }
     }
 
@@ -197,6 +197,7 @@ public static class Controls {
         foreach (var s in Coop.Slots) if (s.Joining && (s.Pad == null || !Holding(s.Pad) && !s.Actions.pause.IsPressed)) s.Joining = false;
         if (!ih.acceptingInput || !ih.pauseAllowed || Swallow) return;
         if (gm.gameState != GameState.PLAYING || PlayerData.instance.disablePause) return; // while paused player 1's set listens to everybody
-        foreach (var s in Coop.Slots) if (s.Index > 0 && !s.Joining && s.Actions != null && s.Actions.pause.WasPressed) { gm.StartCoroutine(gm.PauseGameToggle()); return; }
+        if (ih.inputActions.pause.WasPressed) { Coop.Pauser = Coop.Slots[0]; return; }
+        foreach (var s in Coop.Slots) if (s.Index > 0 && !s.Joining && s.Actions != null && s.Actions.pause.WasPressed) { Coop.Pauser = s; gm.StartCoroutine(gm.PauseGameToggle()); return; }
     }
 }

@@ -8,14 +8,15 @@ using UnityEngine.UI;
 
 namespace SplitScreen;
 
-/// "Add a Player", "Remove Player 2" and the options, in the pause menu. All entries are copies of
-/// the game's own, so they look and behave like them. The options are a second page of the same screen.
+/// "Add a Player", "Remove Player 2", the options and the fixes, in the pause menu. All entries are copies of
+/// the game's own, so they look and behave like them. Options and fixes are further pages of the same screen.
 public static class Menu {
     private class Item { public GameObject Go; public MenuSelectable Select; public Text Text; public Func<string> Label; public Func<bool> Show; public Action<int> Do; public bool Option; }
     private static readonly List<Item> items = new();
     private static List<MenuSelectable> own = new(); // the game's entries
     private static MenuScreen screen;
-    private static int page; // 0 the pause menu, 1 the options, 2 the colours
+    private static int page; // 0 the pause menu, 1 the options, 2 the colours, 3 cheats and fixes
+    private static Slot Mover => Coop.Pauser != null && Coop.Slots.Contains(Coop.Pauser) ? Coop.Pauser : Coop.Slots[0];
     private static readonly List<RectTransform> places = new();
     private static float step = 110f;
     private static int moved;
@@ -41,6 +42,14 @@ public static class Menu {
         });
         for (int i = 1; i < Coop.Max; i++) { int id = i; Add(buttons[0], () => "Remove " + Launch.Name(id), () => page == 0 && Coop.ById(id) != null, _ => { Coop.Leave(Coop.ById(id)); Refresh(0); }); }
         Add(buttons[0], () => "Split Screen Options", () => page == 0, _ => { page = 1; Refresh(0); });
+        Add(buttons[0], () => "Cheats and Fixes", () => page == 0 && Coop.Joined, _ => { page = 3; Refresh(0); });
+        fixes = items.Count - 1;
+        for (int i = 0; i < Coop.Max; i++) {
+            int id = i;
+            Add(buttons[0], () => "Teleport " + Launch.Name(Mover.Id) + " to " + Launch.Name(id), () => page == 3 && Coop.ById(id) is { } to && Rules.CanTeleport(Mover, to), _ => {
+                Rules.Teleport(Mover, Coop.ById(id)); UIManager.instance.TogglePauseGame();
+            });
+        }
 
         Cycle(() => "When a player dies", Plugin.Death, new[] { "Others revive them", "They return after a while", "They return at a bench", "Everybody dies" }, () => page == 1);
         Cycle(() => "Rooms that lock for a fight", Plugin.Arenas, new[] { "Wait for everybody", "Bring everybody" }, () => page == 1);
@@ -73,9 +82,12 @@ public static class Menu {
         items.Add(item);
     }
 
-    private static int colours; // the entry that opens their page
+    private static int colours, fixes; // the entries that open their pages
     private static void Back() {
-        page--; Refresh(page == 0 ? 0 : items.Take(colours).Count(i => i.Show()));
+        int from = page == 3 ? fixes : colours;
+        page = page == 2 ? 1 : 0;
+        // Back on the entry that led there. On the pause menu the game's "Continue" comes first.
+        Refresh(page == 1 ? items.Take(from).Count(i => i.Show()) : from == fixes ? 1 + items.Take(from).Count(i => i.Show()) : 0);
     }
 
     /// Lays out what applies right now. "select": which entry to highlight, or -1 for no change.

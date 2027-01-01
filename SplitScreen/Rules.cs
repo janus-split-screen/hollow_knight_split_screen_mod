@@ -101,6 +101,64 @@ public static class Rules {
 
     private static List<Vector2> Trail(Slot s) { if (!trails.TryGetValue(s, out var t)) trails[s] = t = new(); return t; }
 
+    /// Everybody who is further away than this comes to somebody. Those who are down stay down.
+    private static void Bring(Slot by, float apart) {
+        Vector2 p = by.Hero.transform.position;
+        int n = 1;
+        foreach (var o in Coop.Slots) {
+            if (o == by || o.Hero == null || Vector2.Distance(o.Hero.transform.position, p) <= apart) continue;
+            var to = Beside(p, by.Hero.cState.facingRight, n++);
+            if (o.State == Presence.Dead) { o.Hero.transform.position = new Vector3(to.x, to.y, 0.004f); o.Safe = to; o.HasSafe = true; }
+            else Appear(o, to);
+            Views.StartAt(o, by);
+        }
+    }
+
+    // Whoever takes Vengeful Spirit wakes up on the far side of a gate that only their side can get opened. Nobody stays behind.
+    private static Slot woken;
+    [HarmonyPatch(typeof(Fsm), "SwitchState")]
+    private static class SpellPatch {
+        private static void Postfix(Fsm __instance, FsmState toState) {
+            if (Coop.Joined && toState != null && toState.Name == "Set Respawns" && __instance.Name == "Check Fall") woken = Coop.Current;
+        }
+    }
+
+    /// Earlier versions left the others behind that gate, and for good if they then rested there. With the spell,
+    /// nobody is meant to be on that side of it while it is shut, so it opens.
+    private static bool mend;
+    private static void Mend(Slot lead) {
+        if (!mend || !Settled(lead)) return;
+        mend = false;
+        if (gm.sceneName != "Crossroads_ShamanTemple" || PlayerData.instance.fireballLevel == 0) return;
+        var gate = GameObject.Find("Bone Gate");
+        if (gate == null || gate.GetComponent<Collider2D>() is not { enabled: true } || lead.Hero.transform.position.x > gate.transform.position.x) return;
+        FSMUtility.LocateFSM(gate, "Bone Gate")?.SendEvent("OPEN");
+        Plugin.Log.LogInfo("Opened the gate in the Ancestral Mound: nobody could have got past it");
+    }
+
+    // ---- teleporting, from the pause menu ------------------------------------------------
+
+    private static (Slot Who, Slot To)? jump; // until the game goes on
+
+    /// For somebody who is stuck or left behind. It doesn't bring anybody back to life.
+    public static bool CanTeleport(Slot who, Slot to) => who != to && who.Hero != null && Living(who) && (to.Alive || Body(who, to));
+    /// Nobody else is up: then to somebody who is down, who may lie where there is no way to.
+    private static bool Body(Slot who, Slot to) => to.State == Presence.Dead && to.Hero != null && !Coop.Slots.Exists(o => o != who && o.Alive);
+
+    public static void Teleport(Slot who, Slot to) => jump = (who, to);
+
+    private static void Jump() {
+        if (jump is not { } j || !Coop.Playing) return;
+        jump = null;
+        if (!Coop.Slots.Contains(j.Who) || !Coop.Slots.Contains(j.To) || !CanTeleport(j.Who, j.To)) return;
+        var h = j.To.Hero;
+        // In the air they may be above spikes: then to where they stood last.
+        Vector2 at = j.To.Alive && !h.cState.onGround && j.To.HasSafe ? j.To.Safe : (Vector2) h.transform.position;
+        Appear(j.Who, at);
+        Views.StartAt(j.Who, j.To);
+        Plugin.Log.LogInfo($"Player {j.Who.Id + 1} teleported to player {j.To.Id + 1}");
+    }
+
     // ---- exits ---------------------------------------------------------------------------
 
     /// Somebody isn't at this exit (yet). Everybody has to want the same one.
@@ -553,7 +611,10 @@ public static class Rules {
 
     public static void Tick() {
         var lead = Coop.Slots[0];
-        if (room != gm.sceneName) { room = gm.sceneName; trails.Clear(); doors = null; moved = false; Star = null; gathered = -99f; foreach (var s in Coop.Slots) s.HasSafe = false; }
+        if (room != gm.sceneName) { room = gm.sceneName; trails.Clear(); doors = null; moved = false; Star = null; gathered = -99f; woken = null; jump = null; mend = true; foreach (var s in Coop.Slots) s.HasSafe = false; }
+        if (woken != null && Coop.Playing) { if (Coop.Slots.Contains(woken) && woken.Hero != null) Bring(woken, 0f); woken = null; }
+        Jump();
+        Mend(lead);
         if (Coop.Playing) Routing.Float();
         Scenery.Light();
         if (Time.time >= bath) { bath = Time.time + 0.5f; Routing.Bathe(); }
@@ -595,15 +656,7 @@ public static class Rules {
                     // The same when a scene carries somebody off to another part of the room, like the trap in the Beast's Den.
                     if (Coop.Playing && !s.Carried && !h.renderer.enabled && Vector2.Distance(p, s.Was) > 20f && Routing.Pinned(s)) { s.Carried = true; Plugin.Log.LogInfo($"Player {s.Id + 1} was carried off to {p}"); }
                     s.Was = p;
-                    if (s.Carried && Coop.Playing && !h.controlReqlinquished) {
-                        s.Carried = false;
-                        int n = 1;
-                        foreach (var o in Coop.Slots) if (o != s && o.Hero != null && Vector2.Distance(o.Hero.transform.position, p) > 15f) {
-                            var to = Beside(p, h.cState.facingRight, n++);
-                            if (o.State == Presence.Dead) o.Hero.transform.position = new Vector3(to.x, to.y, 0.004f); else Appear(o, to);
-                            Views.StartAt(o, s);
-                        }
-                    }
+                    if (s.Carried && Coop.Playing && !h.controlReqlinquished) { s.Carried = false; Bring(s, 15f); }
                     bool outside = Coop.Playing && !h.cState.transitioning && !h.cState.dead && !h.cState.hazardDeath && gm.sceneWidth > 1f && (p.x < -3f || p.y < -3f || p.x > gm.sceneWidth + 3f || p.y > gm.sceneHeight + 3f);
                     s.Outside = outside ? s.Outside + Time.deltaTime : 0f;
                     if (s.Outside > 0.7f) {
