@@ -84,6 +84,10 @@ public static class Snip {
             Hurt(s, 2); yield return Wait(3f);
             Check(Mathf.Abs(s.Hero.transform.position.x - x) < 3f, "P" + (i + 1) + " fall " + (k + 1) + " into spikes puts them back where they were (x " + s.Hero.transform.position.x.ToString("0") + ", was " + x.ToString("0") + ")");
         }
+        // A place to come back to that has no floor any more: still not to the other player.
+        Coop.As(s, () => s.Hero.SetHazardRespawn(new Vector3(x, 60f, 0), true));
+        Hurt(s, 2); yield return Wait(3f);
+        Check(Mathf.Abs(s.Hero.transform.position.x - x) < 3f, "P" + (i + 1) + " with nothing under the way back comes back where they stood (x " + s.Hero.transform.position.x.ToString("0") + ", was " + x.ToString("0") + ")");
         Heal();
     }
 
@@ -364,6 +368,9 @@ public static class Snip {
             }
             yield return Wait(1.5f);
             var seed = Object.FindObjectsByType<ScuttlerControl>(FindObjectsSortMode.None).First(x => x.healthScuttler);
+            // A cocoon lets out two, and one swing can catch both. An enemy could knock the new mask off again.
+            foreach (var other in Object.FindObjectsByType<ScuttlerControl>(FindObjectsSortMode.None)) if (other != seed) other.gameObject.SetActive(false);
+            foreach (var enemy in Object.FindObjectsByType<HealthManager>(FindObjectsSortMode.None)) enemy.gameObject.SetActive(false);
             ForAll(d => d.healthBlue = 0); // no old mask that could be lost in between
             var before = Coop.Slots.Select(s => s.HealthBlue).ToArray();
             yield return Strike(i, seed);

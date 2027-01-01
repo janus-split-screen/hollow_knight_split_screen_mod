@@ -391,7 +391,10 @@ public static class Rules {
         if (moved && s.Sunk && s.State == Presence.Active) { s.Safe = h.FindGroundPoint(s.Hazard, true); s.HasSafe = true; at = s.Safe; }
         // Where the others can get to: not in the spikes, and not in the air.
         if (s.HasSafe && (!h.cState.onGround || h.cState.hazardDeath || Vector2.Distance(at, s.Safe) > 3f)) at = s.Safe;
-        if ((!Floor(at) || s.Sunk && !s.Stood) && Firm(s) is { } mate) { at = mate.Safe; s.Safe = at; }
+        if (!Floor(at) || s.Sunk && !s.Stood) {
+            if (s.HasSafe && Floor(s.Safe)) at = s.Safe;
+            else if (Firm(s) is { } mate) { at = mate.Safe; s.Safe = at; }
+        }
         Freeze(s);
         h.transform.position = new Vector3(at.x, at.y, h.transform.position.z);
         s.State = Presence.Dead;
@@ -441,10 +444,15 @@ public static class Rules {
         yield return new WaitForSeconds(0.7f);
         if (here != changes || s.State != Presence.Active) yield break;
         // The old place may be gone, or it leads straight back in: they have never stood since they last came back from
-        // there. Then back to somebody who stands well. Jumping in again by oneself is nothing of the sort.
-        if ((!s.Stood || !Floor(s.Hazard)) && Firm(s) is { } mate) {
-            PlayerData.instance.hazardRespawnLocation = mate.Safe; s.Safe = mate.Safe; s.HasSafe = true;
-            Plugin.Log.LogInfo($"Player {s.Id + 1} comes back next to player {mate.Id + 1}");
+        // there. Then back to where they last stood. Only with no ground of their own left, to somebody who stands well.
+        if (!s.Stood || !Floor(s.Hazard)) {
+            if (s.HasSafe && Floor(s.Safe)) {
+                PlayerData.instance.hazardRespawnLocation = s.Safe;
+                Plugin.Log.LogInfo($"Player {s.Id + 1} comes back where they last stood");
+            } else if (Firm(s) is { } mate) {
+                PlayerData.instance.hazardRespawnLocation = mate.Safe; s.Safe = mate.Safe; s.HasSafe = true;
+                Plugin.Log.LogInfo($"Player {s.Id + 1} comes back next to player {mate.Id + 1}, having no ground of their own");
+            }
         }
         s.Stood = false;
         CallOff(s); // into the spikes again while still coming back from them: the first way back must not go on beside this one
