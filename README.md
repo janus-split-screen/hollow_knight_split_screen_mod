@@ -19,6 +19,8 @@ This mod lets you play Hollow Knight in Split-Screen with up to 4 players.
 - Each player gets a unique color.
 - The camera dynamically splits as players walk apart. This even works for up to four players!
 - Zoom out/in with the D-pad.
+- Each controller vibrates for its own player, and sounds are heard near any player.
+- The mod's menus and messages are in all of the game's languages.
 - Revive dead players by sacrificing half your masks.
 - Stuck or left behind? "Cheats and Fixes" in the pause menu teleports you to another player.
 - 100% local multiplayer means there is no lag, and no multiplayer desyncs.

@@ -10,9 +10,11 @@ public class Hud : MonoBehaviour {
     private GUIStyle text;
     private PlayMakerFSM slide; private float shown;
 
+    private bool plain; // the lettering in use is the computer's own
     private void Setup() {
-        if (text != null) return;
-        var font = Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name == "TrajanPro-Bold");
+        if (text != null && plain == Lang.OwnLetters) return;
+        plain = Lang.OwnLetters;
+        var font = plain ? null : Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name == "TrajanPro-Bold");
         text = new GUIStyle { font = font, alignment = TextAnchor.MiddleCenter, wordWrap = false };
         text.normal.textColor = Color.white;
     }
@@ -29,8 +31,8 @@ public class Hud : MonoBehaviour {
         Setup();
         told += Time.unscaledDeltaTime;
         var c = new Color(1f, 1f, 1f, Mathf.Clamp01((20f - told) / 2f));
-        Label(new Rect(0, 24 * Unit, Screen.width, 36 * Unit), $"Split Screen {SplitScreen.Update.Newer} is out. Please update the mod", 28, c);
-        Label(new Rect(0, 62 * Unit, Screen.width, 28 * Unit), $"Run the installer again, or get it from github.com/{SplitScreen.Update.Repo}/releases", 20, c);
+        Label(new Rect(0, 24 * Unit, Screen.width, 36 * Unit), Lang.T("Split Screen {0} is out. Please update the mod", SplitScreen.Update.Newer), 28, c);
+        Label(new Rect(0, 62 * Unit, Screen.width, 28 * Unit), Lang.T("Run the installer again, or get it from {0}", "github.com/" + SplitScreen.Update.Repo + "/releases"), 20, c);
     }
 
     private static float Unit => Screen.height / 1080f;
@@ -59,11 +61,11 @@ public class Hud : MonoBehaviour {
         shown = Mathf.MoveTowards(shown, on ? 1f : 0f, Time.unscaledDeltaTime * 4f);
         if (shown > 0f && gm.gameState == GameState.PLAYING) foreach (var s in Coop.Slots)
             if (s.State == Presence.Dead && Panel.Vessel(s, out var at)) Label(new Rect(at.x - 50 * Unit, at.y - 50 * Unit, 100 * Unit, 100 * Unit), Left(s), 40, Color.white);
-        if (Coop.Slots.Find(s => s.PadLost) is { } lost) Label(new Rect(0, Screen.height - 140 * Unit, Screen.width, 40 * Unit), Launch.Name(lost.Id) + " has lost their controller. Press Start on any free one", 28, Look.Of(lost.Id));
+        if (Coop.Slots.Find(s => s.PadLost) is { } lost) Label(new Rect(0, Screen.height - 140 * Unit, Screen.width, 40 * Unit), Lang.T("{0} has lost their controller. Press Start on any free one", Launch.Name(lost.Id)), 28, Look.Of(lost.Id));
         if (gm.gameState == GameState.PLAYING && Plugin.Death.Value is DeathRule.Revive or DeathRule.Respawn && Coop.Slots.Exists(s => s.Alive && s.Health > 0) && Coop.Slots.Find(s => s.State == Presence.Dead && s.Helper != null) is var now && (now ?? Coop.Slots.Find(s => s.State == Presence.Dead)) is { } down) {
             var near = now?.Helper ?? Coop.Slots.Find(o => Rules.Beside(down, o));
-            string line = now != null ? $"{Launch.Name(near.Id)} shares their masks with {Other(down)}" : near == null ? $"{Launch.Name(down.Id)} is down"
-                : near.Health < Rules.HelpCosts ? $"{Launch.Name(near.Id)} needs two masks to help {Other(down)}" : $"Hold Up: share your masks with {Other(down)}";
+            string line = now != null ? Lang.T("{0} shares their masks with {1}", Launch.Name(near.Id), Other(down)) : near == null ? Lang.T("{0} is down", Launch.Name(down.Id))
+                : near.Health < Rules.HelpCosts ? Lang.T("{0} needs two masks to help {1}", Launch.Name(near.Id), Other(down)) : Lang.T("Hold Up: share your masks with {0}", Other(down));
             var at = new Rect(0, Screen.height - 236 * Unit, Screen.width, 40 * Unit);
             Label(at, line, 28, Look.Of(down.Id));
             if (now != null) {
@@ -74,14 +76,14 @@ public class Hud : MonoBehaviour {
         }
         var waiting = Coop.Slots.FindAll(s => s.State == Presence.Waiting);
         if (waiting.Count > 0 && gm.gameState == GameState.PLAYING) {
-            bool named = waiting.Exists(s => Launch.Name(s.Id) != "Player " + (s.Id + 1));
-            string who = named ? string.Join(", ", waiting.ConvertAll(s => Launch.Name(s.Id))) : (waiting.Count > 1 ? "Players " : "Player ") + string.Join(", ", waiting.ConvertAll(s => (s.Id + 1).ToString()));
-            string line = waiting.TrueForAll(s => s.Exit.Fight) ? who + (waiting.Count > 1 ? " wait" : " waits") + " for the others before the fight"
-                : waiting.Exists(s => s.Exit.Fight) ? who + " wait in different places"
-                : waiting.Exists(s => s.Exit.Key != waiting[0].Exit.Key) ? who + " wait at different exits"
-                : waiting.Count > 1 ? who + " wait at the exit" : who + " waits at the exit";
+            bool named = waiting.Exists(s => Launch.Name(s.Id) != Lang.T("Player {0}", s.Id + 1));
+            string who = named ? string.Join(", ", waiting.ConvertAll(s => Launch.Name(s.Id))) : Lang.T(waiting.Count > 1 ? "Players {0}" : "Player {0}", string.Join(", ", waiting.ConvertAll(s => (s.Id + 1).ToString())));
+            string line = Lang.T(waiting.TrueForAll(s => s.Exit.Fight) ? (waiting.Count > 1 ? "{0} wait for the others before the fight" : "{0} waits for the others before the fight")
+                : waiting.Exists(s => s.Exit.Fight) ? "{0} wait in different places"
+                : waiting.Exists(s => s.Exit.Key != waiting[0].Exit.Key) ? "{0} wait at different exits"
+                : waiting.Count > 1 ? "{0} wait at the exit" : "{0} waits at the exit", who);
             Label(new Rect(0, Screen.height - 96 * Unit, Screen.width, 40 * Unit), line, 30, waiting.Count > 1 ? Color.white : Look.Of(waiting[0].Id));
-            Label(new Rect(0, Screen.height - 56 * Unit, Screen.width, 32 * Unit), "Jump: go back", 22, new Color(1f, 1f, 1f, 0.8f));
+            Label(new Rect(0, Screen.height - 56 * Unit, Screen.width, 32 * Unit), Lang.T("Jump: go back"), 22, new Color(1f, 1f, 1f, 0.8f));
         }
     }
 
@@ -101,7 +103,7 @@ public class Hud : MonoBehaviour {
     private Sprite fleur;
 
     /// In the middle of a sentence.
-    private static string Other(Slot s) => Launch.Name(s.Id).Replace("Player " + (s.Id + 1), "player " + (s.Id + 1));
+    private static string Other(Slot s) => Launch.Name(s.Id).Replace("Player " + (s.Id + 1), "player " + (s.Id + 1)); // only English writes it small
 
     private static string Left(Slot s) => Plugin.Death.Value == DeathRule.Respawn ? Mathf.CeilToInt(Mathf.Max(0f, s.Timer)).ToString() : "-";
 }

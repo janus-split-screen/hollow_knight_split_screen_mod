@@ -34,16 +34,20 @@ public class Trouble : MonoBehaviour {
         if (failed && Plugin.CheckUpdates?.Value != false) t.StartCoroutine(Update.Check(own));
     }
 
+    private static string Say(string english, params object[] with) {
+        try { return Lang.T(english, with); } catch (Exception) { return string.Format(english, with); }
+    }
+
     private void OnGUI() {
         if (Event.current.type != EventType.Repaint || !Showing) return;
-        var newer = Update.Newer == null ? null : $"Split Screen {Update.Newer} is out. Please update the mod";
+        var newer = Update.Newer == null ? null : Say("Split Screen {0} is out. Please update the mod", Update.Newer);
         var lines = new List<string>(failed
-            ? new[] { "Split Screen could not load",
-                game != null ? $"Please update the game: it is version {game}, the mod needs {Needed}" : newer ?? "Look for a newer version of the mod, and of the game",
-                "Details are in BepInEx/LogOutput.log" }
-            : new[] { $"Your game needs an update: it is version {game}, Split Screen needs {Needed}",
-                "The mod may not work properly",
-                "Details are in BepInEx/LogOutput.log" });
+            ? new[] { Say("Split Screen could not load"),
+                game != null ? Say("Please update the game: it is version {0}, the mod needs {1}", game, Needed) : newer ?? Say("Look for a newer version of the mod, and of the game"),
+                Say("Details are in BepInEx/LogOutput.log") }
+            : new[] { Say("Your game needs an update: it is version {0}, Split Screen needs {1}", game, Needed),
+                Say("The mod may not work properly"),
+                Say("Details are in BepInEx/LogOutput.log") });
         if (newer != null && !lines.Contains(newer)) lines.Insert(lines.Count - 1, newer);
         int step = lines.Count > 3 ? 30 : 36; // it has to stay clear of the game's title
         text ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, wordWrap = false, clipping = TextClipping.Overflow, padding = new RectOffset() };

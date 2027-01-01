@@ -18,7 +18,8 @@ public static class Snip {
             ("Godhome fight", Fight), ("spell pickup, P1 on the bench", () => Pickup(1)), ("spell pickup, P2 on the bench", () => Pickup(0)),
             ("spell pickup, P1 down", () => PickupDown(1)), ("spell pickup, P2 down", () => PickupDown(0)), ("left behind the gate", LeftBehind),
             ("look-alikes of P1", () => Drown(0)), ("look-alikes of P2", () => Drown(1)), ("teleport P1", () => Teleport(0)), ("teleport P2", () => Teleport(1)),
-            ("lifeblood seed, P2", () => Seed(1)), ("lifeblood seed, P1", () => Seed(0)), ("update notice", Notice), ("joining", Joining) };
+            ("lifeblood seed, P2", () => Seed(1)), ("lifeblood seed, P1", () => Seed(0)), ("update notice", Notice), ("spikes again, P2", () => Spikes(1)), ("spikes again, P1", () => Spikes(0)), ("inventory", Inventory), ("death before the others are in", Early), ("safety net", Net), ("no pause over an inventory", NoPause),
+            ("joining", Joining) };
         foreach (var (name, test) in all) {
             int before = Harness.Errors.Count;
             yield return Guard(name, test());
@@ -69,6 +70,74 @@ public static class Snip {
     static T One<T>() where T : Object => Object.FindObjectsByType<T>(FindObjectsSortMode.None).First();
     static PlayMakerFSM Fsm(string name) => Object.FindObjectsByType<PlayMakerFSM>(FindObjectsSortMode.None).First(f => f.FsmName == name);
     static IEnumerator Tap(int i, string keys, float x = 0, float y = 0, float time = 0.1f) { Harness.Pads[i].Set(x, y, keys); yield return Wait(time); Harness.Pads[i].Set(0, 0, ""); }
+
+    static void Hurt(Slot s, int hazard) => Coop.As(s, () => { var d = PlayerData.instance; d.isInvincible = false; d.equippedCharm_5 = false; s.Hero.cState.invulnerable = false; s.Hero.TakeDamage(s.Hero.gameObject, CollisionSide.bottom, 1, hazard); });
+    static void Heal() { foreach (var s in Coop.Slots) Coop.As(s, () => s.Hero.MaxHealth()); }
+
+    /// Falling into spikes over and over never takes anybody to somebody else.
+    static IEnumerator Spikes(int i) {
+        yield return Go("Town", "left1");
+        Heal(); Stand(1 - i, 165f, 14f); Stand(i, 143f, 14f); yield return Wait(1.5f);
+        var s = Coop.Slots[i]; float x = s.Hero.transform.position.x;
+        for (int k = 0; k < 3; k++) {
+            Coop.As(s, () => s.Hero.SetHazardRespawn(new Vector3(x, s.Hero.transform.position.y, 0), true));
+            Hurt(s, 2); yield return Wait(3f);
+            Check(Mathf.Abs(s.Hero.transform.position.x - x) < 3f, "P" + (i + 1) + " fall " + (k + 1) + " into spikes puts them back where they were (x " + s.Hero.transform.position.x.ToString("0") + ", was " + x.ToString("0") + ")");
+        }
+        Heal();
+    }
+
+    /// Somebody else being hit doesn't close what one player has open.
+    static IEnumerator Inventory() {
+        yield return Go("Town", "left1");
+        Heal(); Stand(0, 143f, 14f); Stand(1, 165f, 14f); yield return Wait(1.5f);
+        FsmBool open = GameManager.instance.inventoryFSM.FsmVariables.FindFsmBool("Open");
+        yield return Tap(0, "K"); yield return Wait(1.5f);
+        Check(open.Value, "P1 opens the inventory");
+        Hurt(Coop.Slots[1], 1); yield return Wait(1.5f);
+        Check(open.Value, "and it stays open when P2 is hit");
+        Hurt(Coop.Slots[0], 1); yield return Wait(2f);
+        Check(!open.Value, "and closes when P1 is");
+        Heal();
+    }
+
+    static IEnumerator Early() {
+        yield return Go("Town", "left1");
+        Heal(); Stand(0, 143f, 14f); yield return Wait(1.5f);
+        var one = Coop.Slots[0]; var two = Coop.Slots[1];
+        Rules.Hide(two); two.State = Presence.Following; two.Timer = -1f;
+        Check(Rules.DiesAlone(one), "P1 going down before P2 is in doesn't count as everybody");
+        Coop.As(one, () => PlayerData.instance.health = 1);
+        Hurt(one, 1); yield return Wait(4f);
+        Check(one.State == Presence.Dead && two.State == Presence.Active, "P1 lies there and P2 arrives (" + one.State + " " + two.State + ")");
+        Rules.Appear(one, one.Safe); Heal();
+    }
+
+    /// Held by nothing, and pressing buttons.
+    static IEnumerator Net() {
+        yield return Go("Town", "left1");
+        Heal(); Stand(0, 143f, 14f); Stand(1, 148f, 14f); yield return Wait(1f);
+        var s = Coop.Slots[1]; int freed = SafetyNet.Freed;
+        Coop.As(s, () => s.Hero.RelinquishControl());
+        for (int k = 0; k < 55 && s.Hero.controlReqlinquished; k++) { yield return Tap(1, "A"); yield return Wait(0.9f); }
+        Check(!s.Hero.controlReqlinquished && SafetyNet.Freed == freed + 1, "the safety net frees who is held by nothing (freed " + (SafetyNet.Freed - freed) + ")");
+    }
+
+    /// With the inventory or the map of one player open, another can't pause.
+    static IEnumerator NoPause() {
+        yield return Go("Town", "left1");
+        Heal(); Stand(0, 143f, 14f); Stand(1, 165f, 14f); yield return Wait(1.5f);
+        var gm = GameManager.instance;
+        yield return Tap(1, "K"); yield return Wait(1.5f);
+        var open = gm.inventoryFSM.FsmVariables.FindFsmBool("Open");
+        Check(open.Value, "P2 opens the inventory");
+        yield return Tap(0, "S"); yield return Wait(1f);
+        Check(!gm.isPaused && open.Value, "P1 can't pause over it");
+        yield return Tap(1, "K"); yield return Wait(1.5f);
+        yield return Tap(0, "S"); yield return Wait(1f);
+        Check(gm.isPaused, "and can once it is closed");
+        yield return Tap(0, "S"); yield return Wait(1f);
+    }
 
     // ---- spells ----------------------------------------------------------------------------
 

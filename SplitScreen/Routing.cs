@@ -131,6 +131,21 @@ public static class Routing {
         return null;
     }
     private static readonly List<Binding> pins = new();
+    /// The state machines that are busy with somebody.
+    public static IEnumerable<Fsm> Holders(Slot s) {
+        if (s.Talker is Fsm g && g.GameObject != null) yield return g;
+        foreach (var b in pins)
+            if (b.Pin == s && b.At != null)
+                foreach (var p in b.At.GetComponents<PlayMakerFSM>()) if (p.Fsm != null && p.Fsm != s.Talker as Fsm) yield return p.Fsm;
+    }
+
+    /// Nothing is busy with them any more.
+    public static void Release(Slot s) {
+        s.Talker = null;
+        foreach (var b in pins) if (b.Pin == s) b.Pin = null;
+        pins.RemoveAll(b => b.Pin == null);
+    }
+
     public static bool Pinned(Slot s) => pins.Exists(b => b.Pin == s) && Held(s);
 
     /// What held a Knight is gone and nothing else is busy with them: nobody would ever let them go.
@@ -204,6 +219,7 @@ public static class Routing {
             if (of != null) { b.Kind = Kind.Vitals; b.Owner = of; }
         }
         if (e != null && Sender >= 0) {
+            if (e.Name is "HERO DAMAGED" or "FSM CANCEL" && Elses(f, b, Sender)) return false;
             // What happens to one Knight is announced to the whole scene. It isn't news to the others.
             if (b.Kind == Kind.Hero && b.Slot.Index != Sender) return false;
             if (b.Kind == Kind.Vitals && b.Owner.Index != Sender) return false;
@@ -222,6 +238,18 @@ public static class Routing {
         else { Sender = b.Kind == Kind.Vitals ? s.Index : -1; Running = f; Bind(f, b, s); }
         if (struck) Turn(f, s);
         return true;
+    }
+
+    /// Somebody else being hurt, or breaking off what they were doing, is no reason to end what this one is doing with another.
+    private static bool Elses(Fsm f, Binding b, int sender) {
+        if (b.Kind == Kind.Interface) return Talking is { } t && t.Index != sender;
+        if (b.Kind != Kind.World) return false;
+        if ((b.Pin != null && Held(b.Pin) ? b.Pin : Holding(f, b)) is { } held) return held.Index != sender;
+        // Nobody is held yet, but somebody else stands where it is offered.
+        if (b.At == null || !inside.TryGetValue(b.At.gameObject, out var set)) return false;
+        bool others = false;
+        foreach (var c in set) if (c != null && c.isActiveAndEnabled && Coop.Of(c.transform) is { Alive: true } o) { if (o.Index == sender) return false; others = true; }
+        return others;
     }
 
     private static Slot striker;
@@ -601,7 +629,7 @@ public static class Routing {
             if (type.DeclaringType != typeof(HeroController)) return;
             if (!self.TryGetValue(type, out var f)) self[type] = f = AccessTools.Field(type, "<>4__this");
             if (f?.GetValue(routine) is not HeroController h || Coop.Of(h) is not { } s) return;
-            routine = Coop.Wrap(s, type.Name.StartsWith("<Die>") && Rules.DiesAlone(s) ? Rules.DieAlone(s) : routine);
+            routine = Coop.Wrap(s, type.Name.StartsWith("<Die>") && (Rules.DiesAlone(s) || Rules.Ending(s)) ? Rules.DieAlone(s) : routine);
         }
     }
 

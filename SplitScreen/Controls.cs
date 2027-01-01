@@ -32,6 +32,62 @@ public static class Controls {
             b.ClearBindings();
             foreach (var x in a.Bindings) if (x is DeviceBindingSource d) b.AddBinding(new DeviceBindingSource(d.Control));
         }
+        // The game sets these up for the controller of player 1, and not every other one has buttons by the same names.
+        // The touchpad comes first, as prompts show the first one there is.
+        var pad = to.Device;
+        if (pad == null || pad == InputDevice.Null) return;
+        if (pad.DeviceStyle is InputDeviceStyle.PlayStation4 or InputDeviceStyle.PlayStation5) to.openInventory.AddBinding(new DeviceBindingSource(InputControlType.TouchPadButton));
+        to.openInventory.AddBinding(new DeviceBindingSource(InputControlType.LeftCommand));
+        to.pause.AddBinding(new DeviceBindingSource(InputControlType.RightCommand));
+    }
+
+    /// Where every controller works, as in the pause menu, the buttons that listen are player 1's. Whether a press
+    /// confirms or cancels goes by the controller it was made on, which differs between Switch and other controllers.
+    [HarmonyPatch(typeof(Platform), nameof(Platform.GetMenuAction), typeof(bool), typeof(bool), typeof(bool), typeof(bool), typeof(bool))]
+    private static class MenuPressPatch {
+        private static void Postfix(Platform __instance, ref Platform.MenuActions __result) {
+            if (!Coop.Joined || __result is not (Platform.MenuActions.Submit or Platform.MenuActions.Cancel)) return;
+            if (gm == null || gm.gameState is not (GameState.PAUSED or GameState.CUTSCENE)) return;
+            foreach (var d in InputManager.Devices) {
+                if (!d.Action1.WasPressed && !d.Action2.WasPressed) continue;
+                bool japanese = __instance.GetAcceptRejectInputStyle(TypeOf(d)) == Platform.AcceptRejectInputStyles.JapaneseStyle;
+                __result = (japanese ? d.Action2 : d.Action1).WasPressed ? Platform.MenuActions.Submit : Platform.MenuActions.Cancel;
+                return;
+            }
+        }
+    }
+
+    private static GamepadType TypeOf(InputDevice d) {
+        switch (d.DeviceStyle) {
+            case InputDeviceStyle.Xbox360: return GamepadType.XBOX_360;
+            case InputDeviceStyle.XboxOne: return GamepadType.XBOX_ONE;
+            case InputDeviceStyle.PlayStation4: return GamepadType.PS4;
+            case InputDeviceStyle.PlayStation5: return GamepadType.PS5;
+            case InputDeviceStyle.NintendoSwitch: return GamepadType.SWITCH_PRO_CONTROLLER;
+        }
+        return d.Name.ToLowerInvariant().Contains("switch") ? GamepadType.SWITCH_PRO_CONTROLLER : GamepadType.XBOX_360;
+    }
+
+    /// The game has one kind of controller, that of whoever pressed something last, and sets up the buttons anew when
+    /// that changes, which also loses the press. With several players it stays player 1's.
+    [HarmonyPatch]
+    private static class KindPatch {
+        private static IEnumerable<System.Reflection.MethodBase> TargetMethods() => new System.Reflection.MethodBase[] { AccessTools.Method(typeof(InputHandler), "ControllerActivated"), AccessTools.Method(typeof(InputHandler), "ControllerAttached") };
+        private static bool Prefix(InputHandler __instance, InputDevice inputDevice) {
+            if (!Coop.Joined) return true;
+            var mine = KeyboardOnly ? null : first;
+            // Without one of their own, whichever comes first will do.
+            return mine != null ? inputDevice == mine : __instance.activeGamepadType == GamepadType.NONE;
+        }
+    }
+
+    /// Somebody else may have pressed something last before they joined.
+    private static InputDevice set; // the one the buttons were last set up for on that account
+    private static void WatchKind() {
+        if (!Coop.Joined || Coop.Cur != 0 || KeyboardOnly || first == null) { set = null; return; }
+        if (set == first) return;
+        set = first;
+        if (first.IsAttached) gm.inputHandler.ControllerActivated(first);
     }
 
     /// The game sets up the buttons when a controller is touched for the first time, and people can change them in the options.
@@ -52,6 +108,9 @@ public static class Controls {
         if (first != null && !KeyboardOnly) yield return first;
         foreach (var s in Coop.Slots) if (s.Index > 0 && s.Pad != null && s.Pad.IsAttached) yield return s.Pad;
     }
+    /// The controller somebody plays with, or null.
+    public static InputDevice PadOf(Slot s) => s.Index > 0 ? s.Pad is { IsAttached: true } ? s.Pad : null : KeyboardOnly ? null : first is { IsAttached: true } ? first : null;
+
     public static InputDevice FindFree() { foreach (var d in InputManager.Devices) if (Free(d)) return d; return null; }
 
     public static List<InputDevice> InOrder() { var all = new List<InputDevice>(); foreach (var d in InputManager.Devices) if (d.IsAttached) all.Add(d); return all; }
@@ -96,9 +155,16 @@ public static class Controls {
 
     public static void Tick() {
         if (gm.inputHandler == null) return;
+        WatchKind();
         var p1 = gm.inputHandler.inputActions;
+        // The pause menu listens to everybody through these, and theirs may have no button called Start.
+        if (Coop.Joined && Coop.Cur == 0) p1.pause.AddBinding(new DeviceBindingSource(InputControlType.RightCommand));
+        // Alone again it must go, or a controller that wants to join would pause the game instead.
+        else if (!Coop.Joined) p1.pause.RemoveBinding(new DeviceBindingSource(InputControlType.RightCommand));
         if (p1.LastInputType is BindingSourceType.KeyBindingSource or BindingSourceType.MouseBindingSource)
             foreach (var a in p1.Actions) if (a.IsPressed) { keyboardUsed = Time.realtimeSinceStartup; break; }
+        if (first != null && !first.IsAttached && Coop.Joined) { idle = new(InOrder().FindAll(d => !Taken(d))); lostAt = Time.realtimeSinceStartup; }
+        if (!Coop.Joined || first is { IsAttached: true }) idle = null;
         if (first != null && (!first.IsAttached || Taken(first))) { first = null; owed = true; } // unplugged, or somebody else's since player 1 took the keyboard
         if (!started) { started = true; alone = KeyboardOnly; }
         if (alone != KeyboardOnly) { alone = KeyboardOnly; if (!alone) { owed = first == null; given = true; } }
@@ -107,7 +173,10 @@ public static class Controls {
         // Whoever lost theirs comes first. Otherwise the one in use right now, as when it has just changed the option.
         else if (owed && !Coop.Slots.Exists(s => s.Index > 0 && s.Pad is { IsAttached: false })) {
             InputDevice next = null;
-            foreach (var d in InputManager.Devices) if (d.IsAttached && !Taken(d) && (next == null || Touched(d) || d.Action1.IsPressed)) next = d;
+            foreach (var d in InputManager.Devices) {
+                bool held = Touched(d) || d.Action1.IsPressed || Start(d);
+                if (d.IsAttached && !Taken(d) && (held || next == null && idle?.Contains(d) != true)) next = d;
+            }
             if (next != null) { first = next; owed = false; padUsed = Time.realtimeSinceStartup; Plugin.Log.LogInfo($"{Launch.Name(0)} has {first.Name}"); }
         }
         // From a launcher, player 1 has the first one.
@@ -135,7 +204,11 @@ public static class Controls {
             if (!Free(d) || !Start(d)) continue;
             var lost = Coop.Slots.Find(s => s.Index > 0 && !s.Pad.IsAttached);
             if (lost != null) { lost.Pad = d; lost.PadLost = false; lost.Actions.Device = d; lost.Joining = true; Plugin.Log.LogInfo($"Player {lost.Id + 1} continues on {d.Name}"); }
-            else if (!Coop.Playing || !Coop.Join(d)) continue;
+            else if (!Coop.Playing || !Coop.Join(d)) {
+                // Not possible just now, as when a menu is up or the Knight is getting up: as soon as it is.
+                if (gm.gameState is GameState.PLAYING or GameState.PAUSED && Coop.Slots.Count < Coop.Max) Wanted = d;
+                continue;
+            }
             if (!not.Contains(d)) not.Add(d); // this press must not pause the game as well
             swallow = Time.frameCount + 1;
             break;
@@ -148,10 +221,13 @@ public static class Controls {
     public static bool Swallow => Time.frameCount <= swallow;
 
     /// Pause once when somebody's controller goes away.
+    // Player 1's has gone away. These lay around meanwhile, and are only theirs if somebody picks one up: their own may come back.
+    private static HashSet<InputDevice> idle; private static float lostAt;
     private static void WatchLost() {
         foreach (var s in Coop.Slots) {
-            if (s.Index == 0 || s.Pad == null) continue;
-            if (s.Pad.IsAttached) s.PadLost = false;
+            if (s.Index > 0 && s.Pad == null) continue;
+            // Player 1 may be playing with the keyboard.
+            if (s.Index == 0 ? idle == null || KeyboardOnly || keyboardUsed > Mathf.Min(padUsed, lostAt) : s.Pad.IsAttached) s.PadLost = false;
             else if (!s.PadLost && Coop.Playing) { s.PadLost = true; Plugin.Log.LogInfo($"Player {s.Id + 1} lost their controller"); Coop.Pauser = s; gm.StartCoroutine(gm.PauseGameToggle()); }
         }
     }

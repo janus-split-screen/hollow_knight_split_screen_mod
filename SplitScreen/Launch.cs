@@ -26,7 +26,7 @@ public static class Launch {
     private static bool gather;
     private static GameManager gm => GameManager.UnsafeInstance;
 
-    public static string Name(int id) => id < names.Length && names[id] != "" ? names[id] : "Player " + (id + 1);
+    public static string Name(int id) => id < names.Length && names[id] != "" ? names[id] : Lang.T("Player {0}", id + 1);
 
     public static void Read(string[] a) {
         for (int i = 0; i < a.Length; i++) {
@@ -66,7 +66,7 @@ public static class Launch {
         var pads = Controls.ForLaunch();
         // Player 1 on the keyboard needs none. Theirs stays free for one more player, unless there are too few.
         int less = Controls.KeyboardOnly && pads.Count < Players ? 1 : 0;
-        if (pads.Count + less < Players) Missing = "Waiting for the controller of " + Name(pads.Count + less);
+        if (pads.Count + less < Players) Missing = Lang.T("Waiting for the controller of {0}", Name(pads.Count + less));
         if (!Coop.Playing || Coop.Pending != null) return;
         for (int id = 1; id < Players; id++) {
             if (Coop.ById(id) != null) continue;

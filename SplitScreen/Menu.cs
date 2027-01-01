@@ -37,16 +37,16 @@ public static class Menu {
         }
         foreach (var t in s.GetComponentsInChildren<RectTransform>(true)) if (t.name is "TopFleur" or "BottomFleur") places.Add(t);
 
-        Add(buttons[0], () => Controls.FindFree() != null ? "Add a Player" : "Add a Player (no free controller)", () => page == 0 && Coop.Slots.Count < Coop.Max, _ => {
+        Add(buttons[0], () => Lang.T(Controls.FindFree() != null ? "Add a Player" : "Add a Player (no free controller)"), () => page == 0 && Coop.Slots.Count < Coop.Max, _ => {
             if (Controls.FindFree() is { } pad) { Controls.Wanted = pad; UIManager.instance.TogglePauseGame(); }
         });
-        for (int i = 1; i < Coop.Max; i++) { int id = i; Add(buttons[0], () => "Remove " + Launch.Name(id), () => page == 0 && Coop.ById(id) != null, _ => { Coop.Leave(Coop.ById(id)); Refresh(0); }); }
-        Add(buttons[0], () => "Split Screen Options", () => page == 0, _ => { page = 1; Refresh(0); });
-        Add(buttons[0], () => "Cheats and Fixes", () => page == 0 && Coop.Joined, _ => { page = 3; Refresh(0); });
+        for (int i = 1; i < Coop.Max; i++) { int id = i; Add(buttons[0], () => Lang.T("Remove {0}", Launch.Name(id)), () => page == 0 && Coop.ById(id) != null, _ => { Coop.Leave(Coop.ById(id)); Refresh(0); }); }
+        Add(buttons[0], () => Lang.T("Split Screen Options"), () => page == 0, _ => { page = 1; Refresh(0); });
+        Add(buttons[0], () => Lang.T("Cheats and Fixes"), () => page == 0 && Coop.Joined, _ => { page = 3; Refresh(0); });
         fixes = items.Count - 1;
         for (int i = 0; i < Coop.Max; i++) {
             int id = i;
-            Add(buttons[0], () => "Teleport " + Launch.Name(Mover.Id) + " to " + Launch.Name(id), () => page == 3 && Coop.ById(id) is { } to && Rules.CanTeleport(Mover, to), _ => {
+            Add(buttons[0], () => Lang.T("Teleport {0} to {1}", Launch.Name(Mover.Id), Launch.Name(id)), () => page == 3 && Coop.ById(id) is { } to && Rules.CanTeleport(Mover, to), _ => {
                 Rules.Teleport(Mover, Coop.ById(id)); UIManager.instance.TogglePauseGame();
             });
         }
@@ -58,15 +58,15 @@ public static class Menu {
         Toggle("Split the camera", Plugin.Split);
         Cycle(() => "Dividing line", Plugin.Line, new[] { "Diagonal", "Straight" }, () => page == 1);
         Toggle("Zoom out automatically", Plugin.DynamicZoom);
-        Add(buttons[0], () => "Player colours", () => page == 1, _ => { page = 2; Refresh(0); });
+        Add(buttons[0], () => Lang.T("Player colours"), () => page == 1, _ => { page = 2; Refresh(0); });
         colours = items.Count - 1;
-        Toggle("Player 1 uses keyboard only", Plugin.KeyboardOnly, () => Controls.Waiting ? " (no free controller)" : "");
+        Toggle("Player 1 uses keyboard only", Plugin.KeyboardOnly, () => Controls.Waiting ? Lang.T(" (no free controller)") : "");
         for (int i = 0; i < Coop.Max; i++) { int id = i; Cycle(() => Launch.Name(id), Plugin.Tints[id], Enum.GetNames(typeof(Tint)), () => page == 2 && Coop.ById(id) != null); }
-        Add(buttons[0], () => "Back", () => page > 0, _ => Back());
+        Add(buttons[0], () => Lang.T("Back"), () => page > 0, _ => Back());
 
-        void Toggle(string name, BepInEx.Configuration.ConfigEntry<bool> e, Func<string> more = null) => Add(buttons[0], () => name + ": " + (e.Value ? "On" : "Off") + more?.Invoke(), () => page == 1, _ => { e.Value = !e.Value; Refresh(-1); }, true);
+        void Toggle(string name, BepInEx.Configuration.ConfigEntry<bool> e, Func<string> more = null) => Add(buttons[0], () => Lang.T("{0}: {1}", Lang.T(name), Lang.T(e.Value ? "On" : "Off")) + more?.Invoke(), () => page == 1, _ => { e.Value = !e.Value; Refresh(-1); }, true);
         void Cycle<T>(Func<string> name, BepInEx.Configuration.ConfigEntry<T> e, string[] words, Func<bool> show) where T : struct, Enum {
-            Add(buttons[0], () => name() + ": " + words[(int) (object) e.Value], show, d => { e.Value = (T) Enum.ToObject(typeof(T), ((int) (object) e.Value + d + words.Length) % words.Length); Refresh(-1); }, true);
+            Add(buttons[0], () => Lang.T("{0}: {1}", Lang.T(name()), Lang.T(words[(int) (object) e.Value])), show, d => { e.Value = (T) Enum.ToObject(typeof(T), ((int) (object) e.Value + d + words.Length) % words.Length); Refresh(-1); }, true);
         }
     }
 

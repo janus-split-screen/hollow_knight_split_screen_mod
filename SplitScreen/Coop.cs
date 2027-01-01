@@ -44,7 +44,8 @@ public class Slot {
     public HeroController Hero;
     public Presence State;
     public float Timer;
-    public float Help; public Slot Helper; public bool Helping, Sunk; public int Sinks; public float SankAt = -99f; // being revived: how far, and by whom
+    public float Help; public Slot Helper; public bool Helping, Sunk; // being revived: how far, and by whom
+    public bool Stood = true;              // on firm ground since they last came back from spikes or acid
     public float Back = 1f;                // how much health they get up with
     public Vitals? Before;                 // how they were when they left
     public bool Fallen;                    // was down when they left, or when everybody changed rooms
@@ -63,8 +64,13 @@ public class Slot {
     public int Mp => Coop.Cur == Index ? PlayerData.instance.MPCharge : Vitals.Mp;
 
     // Owned by Views.
-    public Vector2 Focus, Cam, Vel, View, Lag, Site, Aim;
-    public float Look;
+    public Vector2 Focus, Cam, Vel, View, Lag, LagVel, Step, Site, Aim;
+    public Vector2 Steady, Ease, EaseVel;   // where they count as being, and what is left of the glide to new camera rules
+    public float Height, Climbing;
+    public float Look, Looked, Ahead, Ruled;
+    public Vector4? Rules;
+    public float Deaf; // how much farther away than they are everything sounds, while they aren't playing
+    public Vector2 Heard; // the middle of what they last saw while they were
     public int Mask, Group;
     public bool HasAim;
     public float Weight = 1f, Outside;
@@ -259,6 +265,11 @@ public static class Coop {
         while (Joined) Leave(Slots[Slots.Count - 1]);
         Slots[0].Hero = null; Slots[0].State = Presence.Active; Slots[0].Talker = null;
     }
+
+    /// On the way to the title screen the game destroys its own Knight and everything a Knight needs. The others go
+    /// first: they would run on without it until the title screen is there.
+    [HarmonyLib.HarmonyPatch(typeof(QuitToMenu), "Start")]
+    private static class QuitPatch { private static void Prefix() => LeaveAll(); }
     // ---- every frame -----------------------------------------------------------------------
 
     public static void Tick() {

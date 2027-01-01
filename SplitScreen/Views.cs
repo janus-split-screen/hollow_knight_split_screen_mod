@@ -24,6 +24,7 @@ public static class Views {
     private static float ShiftX => HX / 2f;
     private static float ShiftY => HY / 2f;
     private const float Tolerance = 0.7f, Margin = 1.4f, Gone = 490f, Same = 0.03f;
+    private const float Footing = 2.6f; // the margin for whoever has the line below them, so that they see where they stand
 
     private class Group {
         public readonly List<Slot> Members = new();
@@ -31,7 +32,7 @@ public static class Views {
         public Vector2 Center => new((L + R) / 2f, (T + B) / 2f);
         public Vector2 Site, View;
         public Rect Cell; // straight dividers with three groups or more
-        public Group(Slot s) { Members.Add(s); L = R = s.Focus.x; T = B = s.Focus.y; }
+        public Group(Slot s) { Members.Add(s); L = R = s.Steady.x; T = B = s.Steady.y; }
         public float Union(Group o) => Mathf.Max((Mathf.Max(R, o.R) - Mathf.Min(L, o.L)) / (2 * ShiftX), (Mathf.Max(T, o.T) - Mathf.Min(B, o.B)) / (2 * ShiftY)) / Zoom.Now;
         public void Add(Group o) { Members.AddRange(o.Members); L = Mathf.Min(L, o.L); R = Mathf.Max(R, o.R); B = Mathf.Min(B, o.B); T = Mathf.Max(T, o.T); }
     }
@@ -39,12 +40,14 @@ public static class Views {
     private static readonly List<Group> groups = new();
     private static readonly List<Slot> shown = new(); // one player for every different picture on the screen
     private static bool grid, vertical = true;
-    private static float angle, slide, settle;
+    private static float angle, slide, sliding, settle;
     private static int lastCount;
     public static bool Visible { get; private set; }
     public static int Count => Visible ? shown.Count : 1;
     public static bool Rendering { get; private set; }
     public static bool Ours { get; private set; } // we are placing the camera
+    public static bool Watching => Ours && !empty; // and it is on the players
+    public static Vector2 Middle(Slot s) => holder == null ? s.Focus : s.View + (Vector2) holder.position;
 
     private static GameManager gm => GameManager.UnsafeInstance;
     private static Camera main, hud;
@@ -54,17 +57,17 @@ public static class Views {
 
     public static void Reset() {
         Visible = false; slide = 0f; groups.Clear(); shown.Clear(); Zoom.Reset();
-        foreach (var s in Coop.Slots) { s.Lag = Vector2.zero; s.HasAim = false; s.Group = s.Mask = 0; s.Locks.Clear(); }
+        foreach (var s in Coop.Slots) { s.Lag = s.LagVel = Vector2.zero; s.HasAim = false; Unrule(s); s.Group = s.Mask = 0; s.Locks.Clear(); }
         Find();
-        if (main != null && Coop.Slots[0].Hero != null) { var s = Coop.Slots[0]; s.Cam = s.View = main.transform.position - holder.position; s.Focus = s.Hero.transform.position; }
+        if (main != null && Coop.Slots[0].Hero != null) { var s = Coop.Slots[0]; s.Cam = s.View = main.transform.position - holder.position; s.Focus = s.Steady = s.Hero.transform.position; s.Height = s.Focus.y; }
         var cc = GameCameras.instance.cameraController;
         if (cc.lockZoneList != null) Coop.Slots[0].Locks.AddRange(cc.lockZoneList);
     }
 
     /// Begin with what somebody else sees.
     public static void StartAt(Slot s, Slot other) {
-        s.Cam = other.Cam; s.View = other.View; s.Vel = other.Vel; s.Lag = other.Lag; s.Look = other.Look; s.Site = other.Site; s.Weight = 0f; s.Mask = 0;
-        s.Focus = other.Focus; s.Locks.Clear(); s.Locks.AddRange(other.Locks);
+        s.Cam = other.Cam; s.View = other.View; s.Vel = other.Vel; s.Lag = other.Lag; s.LagVel = other.LagVel; s.Look = other.Look; s.Ahead = other.Ahead; Unrule(s); s.Site = other.Site; s.Weight = 0f; s.Mask = 0;
+        s.Focus = other.Focus; s.Steady = other.Steady; s.Height = other.Height; s.Locks.Clear(); s.Locks.AddRange(other.Locks);
     }
 
     private static void Find() {
@@ -117,7 +120,11 @@ public static class Views {
         if (grid) Grid(); else if (groups.Count > 2) Spread();
         float sx = ShiftX * Zoom.Now, sy = ShiftY * Zoom.Now;
         Vector2 half = groups.Count == 2 ? (groups[1].Center - groups[0].Center) / 2f : Vector2.zero;
-        half = new Vector2(Mathf.Clamp(half.x, -sx, sx), Mathf.Clamp(half.y, -sy, sy));
+        // Mostly side by side, each has the whole height of the screen, and belongs in the middle of it as when alone: pulled
+        // up or down towards the other, they would see little of what they climb into, or drop onto.
+        float across = Mathf.Abs(half.x) / sx, along = Mathf.Abs(half.y) / sy;
+        float level = Mathf.Clamp01((across - 1f) * 2f) * Mathf.Clamp01((across / Mathf.Max(along, 0.01f) - 1f) * 2f);
+        half = new Vector2(Mathf.Clamp(half.x, -sx, sx), Mathf.Clamp(half.y, -sy, sy) * (1f - 0.8f * level));
         for (int i = 0; i < groups.Count; i++) {
             var g = groups[i];
             Vector2 aim = groups.Count > 2 ? g.Center - g.Site * Zoom.Now : g.Center + (i == 0 ? half : -half);
@@ -174,21 +181,63 @@ public static class Views {
 
     // ---- where the cameras aim -----------------------------------------------------------
 
-    private static Vector2 Allowed(Slot s, Vector2 at) {
+    private const float Hop = 5.5f;
+
+    /// Far from the others, a hop must not count: it would move their views too, and tilt and shift the line. The
+    /// height to go by is where the player last stood, until they are a jump away from it. Near the others, where all
+    /// share a view, it is simply where they are.
+    private static void Steadied(Slot s, List<Slot> viewers, float dt) {
+        float far = 0f;
+        foreach (var o in viewers) { var gap = o.Focus - s.Focus; far = Mathf.Max(far, Mathf.Max(Mathf.Abs(gap.x) / (2 * ShiftX), Mathf.Abs(gap.y) / (2 * ShiftY)) / Zoom.Now); }
+        s.Height = Mathf.Clamp(s.Height, s.Focus.y - Hop, s.Focus.y + Hop);
+        var c = s.Hero.cState;
+        // A wall is climbed in leaps, off it and back.
+        s.Climbing = c.touchingWall || c.wallSliding || c.wallJumping ? 0.7f : s.Climbing - dt;
+        if (c.onGround || s.Climbing > 0f) s.Height = Mathf.Lerp(s.Height, s.Focus.y, 1f - Mathf.Pow(0.01f, dt));
+        s.Steady = new(s.Focus.x, Mathf.Lerp(s.Focus.y, s.Height, Mathf.InverseLerp(0.4f, 0.75f, far)));
+    }
+
+    private static CameraLockArea Area(Slot s) {
         CameraLockArea area = null;
         for (int i = s.Locks.Count - 1; i >= 0; i--) {
             var l = s.Locks[i];
             if (l == null || !l.isActiveAndEnabled) { s.Locks.RemoveAt(i); continue; }
             if (area == null || l.maxPriority && !area.maxPriority) area = l;
         }
-        if (area != null) {
-            var cc = GameCameras.instance.cameraController;
-            float l = area.cameraXMin < 0f ? 14.6f : area.cameraXMin, r = area.cameraXMax < 0f ? cc.xLimit : area.cameraXMax, b = area.cameraYMin < 0f ? 8.3f : area.cameraYMin, t = area.cameraYMax < 0f ? cc.yLimit : area.cameraYMax;
-            // A look up or down may leave the area, unless it says otherwise.
-            at = new Vector2(Mathf.Clamp(at.x, l, r), Mathf.Clamp(at.y, b, t));
-            if (s.Look > 0f && !area.preventLookUp || s.Look < 0f && !area.preventLookDown) at.y += s.Look;
-        } else at.y += s.Look;
-        return Inside(at);
+        return area;
+    }
+
+    /// Left, right, bottom and top.
+    private static Vector4 Limits(CameraLockArea area) {
+        var cc = GameCameras.instance.cameraController;
+        if (area == null) return new Vector4(14.6f, cc.xLimit, 8.3f, cc.yLimit);
+        return new Vector4(area.cameraXMin < 0f ? 14.6f : area.cameraXMin, area.cameraXMax < 0f ? cc.xLimit : area.cameraXMax, area.cameraYMin < 0f ? 8.3f : area.cameraYMin, area.cameraYMax < 0f ? cc.yLimit : area.cameraYMax);
+    }
+    private static Vector2 Within(Vector2 at, Vector4 l) => Inside(new Vector2(Mathf.Clamp(at.x, l.x, l.y), Mathf.Clamp(at.y, l.z, l.w)));
+
+    /// When other rules apply the camera takes its time to follow them, as it does in the game. Not on arrival in a room.
+    private static void Settle(Slot s, float dt) {
+        var now = Limits(Area(s));
+        s.Ruled += dt;
+        if (s.Rules is { } was && was != now && s.Ruled > 0.6f) s.Ease += Within(s.Aim, was) - Within(s.Aim, now);
+        s.Rules = now;
+        s.Ease.x = Mathf.SmoothDamp(s.Ease.x, 0f, ref s.EaseVel.x, Mathf.Abs(s.Ease.x) > 9f ? 0.75f : 0.5f, float.MaxValue, dt);
+        s.Ease.y = Mathf.SmoothDamp(s.Ease.y, 0f, ref s.EaseVel.y, Mathf.Abs(s.Ease.y) > 9f ? 0.75f : 0.5f, float.MaxValue, dt);
+    }
+    private static void Unrule(Slot s) { s.Rules = null; s.Ruled = 0f; s.Ease = s.EaseVel = Vector2.zero; }
+
+    private static Vector2 Allowed(Slot s, Vector2 at, Slot looker) {
+        var area = Area(s);
+        var l = Limits(area);
+        if (area != null) at = new Vector2(Mathf.Clamp(at.x, l.x, l.y), Mathf.Clamp(at.y, l.z, l.w));
+        at = Inside(at);
+        // As in the game, a look up or down goes to so far above or below the Knight, not so far from where the camera was.
+        float look = looker.Look > 0f ? Mathf.Max(0f, looker.Focus.y + 6f - at.y) * looker.Look / 6f : looker.Look < 0f ? Mathf.Min(0f, looker.Focus.y - 6f - at.y) * -looker.Look / 6f : 0f;
+        // It may leave the area, unless that says otherwise.
+        if (area != null && look > 0f && area.preventLookUp) look = Mathf.Max(0f, Mathf.Min(look, l.w - at.y));
+        if (area != null && look < 0f && area.preventLookDown) look = Mathf.Min(0f, Mathf.Max(look, l.z - at.y));
+        at.y += look;
+        return Inside(at) + s.Ease;
     }
 
     private static Vector2 Inside(Vector2 at) {
@@ -213,7 +262,7 @@ public static class Views {
         mates.Clear();
         foreach (var o in Coop.Slots) {
             if (o == s || !o.HasAim) continue;
-            Vector2 gap = o.Focus - s.Focus;
+            Vector2 gap = o.Steady - s.Steady;
             float ratio = Mathf.Max(Mathf.Abs(gap.x) / (2 * ShiftX), Mathf.Abs(gap.y) / (2 * ShiftY)) / Zoom.Now;
             far = Mathf.Max(far, ratio);
             float w = 1f - Mathf.Clamp01((ratio - 1f) * 2f);
@@ -221,23 +270,28 @@ public static class Views {
             ahead += Ahead(o) * w; total += w; mates.Add((o, w));
         }
         var aim = s.Aim + ahead / total * (1f - 0.7f * Mathf.Clamp01(far));
-        var target = Allowed(s, aim); float sum = 1f;
-        foreach (var (o, w) in mates) { target += Allowed(o, aim) * w; sum += w; }
-        return target / sum;
+        // Only their own look up or down: where the screen is split, nobody else's should move it. One shared screen shows
+        // the mean of these, which has everybody's look in it all the same.
+        var target = Allowed(s, aim, s); float sum = 1f;
+        foreach (var (o, w) in mates) { target += Allowed(o, aim, s) * w; sum += w; }
+        return Fit(target / sum); // to come to rest at the edge of the room, not run into it
     }
     private static readonly List<(Slot, float)> mates = new();
-    private static Vector2 Ahead(Slot s) => s.Alive ? new Vector2(s.Hero.cState.facingRight ? 1f : -1f, 0f) : Vector2.zero;
+    private static Vector2 Ahead(Slot s) => new(s.Ahead, 0f);
 
     // ---- combining them ------------------------------------------------------------------
 
-    private static float Ramp(float d) {
-        float t = Mathf.Clamp01((Mathf.Abs(d) - Tolerance) / (2 * Tolerance));
-        return d * t * t * (3 - 2 * t);
-    }
-
     private static bool Differ(Slot a, Slot b) => (a.View - b.View).sqrMagnitude >= Same * Same;
 
+    private static string leaving; // the room whose way out is being taken
+
     private static void Solve() {
+        // On the way out the picture stays as it is while it fades. The game's own camera may well be somewhere else.
+        if (gm.gameState == GameState.EXITING_LEVEL && leaving == null) leaving = gm.sceneName;
+        if (leaving != null) {
+            if (gm.gameState == GameState.EXITING_LEVEL && gm.sceneName == leaving) return;
+            if (gm.gameState != GameState.EXITING_LEVEL) leaving = null;
+        }
         var viewers = Viewers();
         empty = viewers.Count == 0;
         float dt = Time.deltaTime, raw = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
@@ -245,7 +299,11 @@ public static class Views {
             if (!viewers.Contains(s)) { s.HasAim = false; s.Group = 0; } else s.Focus = s.Hero.transform.position;
             float look = s.Alive ? s.Hero.cState.lookingUp ? 6f : s.Hero.cState.lookingDown ? -6f : 0f : 0f;
             s.Look = Mathf.MoveTowards(s.Look, look, dt * 60f);
+            s.Looked = s.Look != 0f ? 1f : Mathf.MoveTowards(s.Looked, 0f, dt / 1.5f); // the camera takes a while to come back
+            s.Ahead = Mathf.MoveTowards(s.Ahead, !s.Alive ? 0f : s.Hero.cState.facingRight ? 1f : -1f, dt * 6f);
+            if (!s.HasAim) Unrule(s);
         }
+        foreach (var s in viewers) Steadied(s, viewers, dt);
         Zoom.Update(viewers);
         var lead = viewers.Count > 0 ? viewers[0] : Coop.Slots[0];
         if (viewers.Count == 0 || viewers.Count == 1 && lead.Index == 0) {
@@ -254,12 +312,18 @@ public static class Views {
             foreach (var s in Coop.Slots) s.HasAim = false;
             lead = Coop.Slots[0];
             lead.Cam = game - holder.position; lead.Vel = Vector2.zero;
-            See(lead, viewers.Count == 0 ? lead.Cam : Fit(lead.Cam), viewers.Count == 0 ? 0 : 1 << lead.Id, raw);
+            See(lead, viewers.Count == 0 ? lead.Cam : Fit(lead.Cam), viewers.Count == 0 ? 0 : Alone, raw);
             settle = 0f;
         } else {
             Arrange(viewers);
             if (dt > 0f) {
-                foreach (var s in viewers) s.Cam = Vector2.SmoothDamp(s.Cam, Target(s), ref s.Vel, 0.16f, 200f, dt);
+                foreach (var s in viewers) Settle(s, dt);
+                foreach (var s in viewers) {
+                    var to = Target(s);
+                    s.Cam.x = Mathf.SmoothDamp(s.Cam.x, to.x, ref s.Vel.x, 0.16f, 200f, dt);
+                    // Up and down it takes its time over a hop, or it would bob with every one. The further behind, the quicker.
+                    s.Cam.y = Mathf.SmoothDamp(s.Cam.y, to.y, ref s.Vel.y, Mathf.Lerp(0.35f, 0.12f, Mathf.InverseLerp(1.5f, 4.5f, Mathf.Abs(to.y - s.Cam.y))), 200f, dt);
+                }
                 foreach (var g in groups) {
                     var v = Vector2.zero;
                     foreach (var s in g.Members) v += s.Cam / g.Members.Count;
@@ -267,7 +331,7 @@ public static class Views {
                 }
             }
             foreach (var g in groups) { g.View = Vector2.zero; foreach (var s in g.Members) g.View += s.Cam / g.Members.Count; g.View = Fit(g.View); }
-            float[] xs = Together(groups.ConvertAll(g => g.View.x)), ys = Together(groups.ConvertAll(g => g.View.y));
+            float[] xs = Together(0, groups.ConvertAll(g => g.View.x), dt), ys = Together(1, groups.ConvertAll(g => g.View.y), dt);
             for (int i = 0; i < groups.Count; i++) groups[i].View = new Vector2(xs[i], ys[i]);
             PlaceGroups(raw);
         }
@@ -292,27 +356,46 @@ public static class Views {
 
     /// Shows a view. After a change of company the old one glides over instead of jumping.
     private static void See(Slot s, Vector2 view, int mask, float dt) {
-        if (s.Mask != mask) { if (mask != 0 && (s.Mask != 0 || Visible)) s.Lag = s.View - view; else s.Lag = Vector2.zero; s.Mask = mask; }
-        s.Lag *= Mathf.Pow(0.002f, dt);
-        if (s.Lag.sqrMagnitude < 0.001f) s.Lag = Vector2.zero;
+        // With nobody to look at there is nothing to glide: what is left over from the last room would hold the camera near
+        // where the player stood there.
+        if (s.Mask != mask || mask == 0) { if (mask != 0 && (s.Mask != 0 || Visible)) s.Lag = s.View + (s.Step.sqrMagnitude < 4f ? s.Step : Vector2.zero) - view; else s.Lag = Vector2.zero; s.LagVel = Vector2.zero; s.Mask = mask; }
+        if (dt > 0f) s.Lag = Vector2.SmoothDamp(s.Lag, Vector2.zero, ref s.LagVel, 0.2f, float.MaxValue, dt);
+        if (s.Lag.sqrMagnitude < 0.0001f) s.Lag = s.LagVel = Vector2.zero;
         else {
             // Never so far behind that the player isn't in it.
             var p = OnScreen(s.Focus, view + s.Lag);
             s.Lag += new Vector2(p.x - Mathf.Clamp(p.x, -HX + 0.8f, HX - 0.8f), p.y - Mathf.Clamp(p.y, -HY + 0.8f, HY - 0.8f)) * Zoom.Now;
         }
+        s.Step = view + s.Lag - s.View;
         s.View = view + s.Lag;
     }
 
-    /// Cameras that differ by very little along an axis are brought together on it.
-    private static float[] Together(List<float> cams) {
+    private const int Alone = 1 << Coop.Max; // the game's camera shows player 1 at another place than their part of a split screen would
+    private static readonly float[,,] near = new float[2, Coop.Max, Coop.Max]; // how much two cameras are being held together, by axis and player
+
+    /// Cameras that differ by very little along an axis are brought together on it. One never moves faster for it
+    /// than it would by itself: whoever jumps would see the picture leap after them, and so would the other one.
+    private static float[] Together(int axis, List<float> cams, float dt) {
         var order = new int[cams.Count]; var at = new float[cams.Count];
         for (int i = 0; i < order.Length; i++) order[i] = i;
         Array.Sort(order, (a, b) => cams[a].CompareTo(cams[b]));
-        float mean = 0f, shift = 0f;
-        foreach (float c in cams) mean += c / cams.Count;
-        if (!Plugin.Split.Value) { for (int i = 0; i < at.Length; i++) at[i] = mean; return at; }
-        for (int k = 1; k < order.Length; k++) at[order[k]] = at[order[k - 1]] + Ramp(cams[order[k]] - cams[order[k - 1]]);
-        foreach (float a in at) shift += (mean - a) / at.Length;
+        float shift = 0f;
+        if (!Plugin.Split.Value) { float mean = 0f; foreach (float c in cams) mean += c / cams.Count; for (int i = 0; i < at.Length; i++) at[i] = mean; return at; }
+        for (int k = 1; k < order.Length; k++) {
+            int a = groups[order[k - 1]].Members[0].Id, b = groups[order[k]].Members[0].Id;
+            float gap = cams[order[k]] - cams[order[k - 1]];
+            ref float held = ref near[axis, Mathf.Min(a, b), Mathf.Max(a, b)];
+            held = Visible ? Mathf.MoveTowards(held, gap < Tolerance ? 1f : 0f, 3f * dt) : 1f;
+            at[order[k]] = at[order[k - 1]] + gap - held * (gap < 2f * Tolerance ? gap - gap * gap / (4f * Tolerance) : Tolerance);
+        }
+        // Whoever looks up or down does the giving way, so the others stay where they are.
+        float all = 0f;
+        for (int i = 0; i < at.Length; i++) {
+            float w = 1f;
+            if (axis == 1) foreach (var s in groups[i].Members) w = Mathf.Min(w, 1f - s.Looked);
+            w = Mathf.Max(w, 0.001f); shift += (cams[i] - at[i]) * w; all += w;
+        }
+        shift /= all;
         for (int i = 0; i < at.Length; i++) at[i] += shift;
         return at;
     }
@@ -336,13 +419,18 @@ public static class Views {
             var n = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
             // Near the edge of a room a camera can't centre its player. Give way with the divider first.
             float low = float.MinValue, high = float.MaxValue, lowA = float.MaxValue, highB = float.MinValue;
-            foreach (var s in a.Members) { float d = Vector2.Dot(OnScreen(s.Focus, a.View), n); low = Mathf.Max(low, d + Margin); lowA = Mathf.Min(lowA, d); }
-            foreach (var s in b.Members) { float d = Vector2.Dot(OnScreen(s.Focus, b.View), n); high = Mathf.Min(high, d - Margin); highB = Mathf.Max(highB, d); }
+            float ma = Mathf.Lerp(Margin, Footing, -n.y), mb = Mathf.Lerp(Margin, Footing, n.y); // n points from a to b
+            foreach (var s in a.Members) { float d = Vector2.Dot(OnScreen(s.Focus, a.View), n); low = Mathf.Max(low, Mathf.Max(d + Margin, Vector2.Dot(OnScreen(s.Steady, a.View), n) + ma)); lowA = Mathf.Min(lowA, d); }
+            foreach (var s in b.Members) { float d = Vector2.Dot(OnScreen(s.Focus, b.View), n); high = Mathf.Min(high, Mathf.Min(d - Margin, Vector2.Dot(OnScreen(s.Steady, b.View), n) - mb)); highB = Mathf.Max(highB, d); }
             float to = Mathf.Clamp(low <= high ? Mathf.Clamp(0f, low, high) : (low + high) / 2f, -HY, HY);
             // But leave both sides wide enough for everybody in them.
             float edge = HX * Mathf.Abs(n.x) + HY * Mathf.Abs(n.y) - 0.6f, least = low - lowA - edge, most = edge - (highB - high);
             to = least <= most ? Mathf.Clamp(to, least, most) : (least + most) / 2f;
-            slide = Visible ? Mathf.MoveTowards(slide, to, 54f * dt) : to;
+            // Not far off the middle, or one of them is left with a strip, and gently: it is the views that give way then.
+            float off = (edge + 0.6f) * 0.15f;
+            to = Mathf.Clamp(to, -off, off);
+            slide = Visible ? Mathf.SmoothDamp(slide, to, ref sliding, 0.3f, float.MaxValue, Mathf.Max(dt, 0.0001f)) : to;
+            if (!Visible) sliding = 0f;
             a.Site = n * (slide - 5.4f); b.Site = n * (slide + 5.4f);
         }
         // And only then with the view.
@@ -355,7 +443,10 @@ public static class Views {
                     if (o == g) continue;
                     float apart = (o.Site - g.Site).magnitude;
                     if (apart <= 0.1f) continue;
-                    float lack = Margin - ((p - o.Site).sqrMagnitude - (p - g.Site).sqrMagnitude) / (2f * apart);
+                    float least = groups.Count == 2 ? Mathf.Lerp(Margin, Footing, (g.Site.y - o.Site.y) / apart) : Margin;
+                    Vector2 q = OnScreen(s.Steady, g.View); // the footing is for where they stand: a hop must not drag the view along
+                    float lack = Mathf.Max(Margin - Inside(p), least - Inside(q));
+                    float Inside(Vector2 at) => ((at - o.Site).sqrMagnitude - (at - g.Site).sqrMagnitude) / (2f * apart);
                     if (lack > need.magnitude) need = (o.Site - g.Site) / apart * lack;
                 }
                 if (need.sqrMagnitude > push.sqrMagnitude) push = need;
@@ -375,7 +466,7 @@ public static class Views {
             // While members still see different pictures, each needs a part of their own.
             float spread = 0f;
             foreach (var s in g.Members) spread = Mathf.Max(spread, (s.View - g.Members[0].View).magnitude);
-            foreach (var s in g.Members) s.Site += (g.Site + (s.Focus - g.Center) / Zoom.Now * Mathf.Clamp01(spread / 2.2f) - s.Site) * follow;
+            foreach (var s in g.Members) s.Site += (g.Site + (s.Steady - g.Center) / Zoom.Now * Mathf.Clamp01(spread / 2.2f) - s.Site) * follow;
         }
     }
 
@@ -498,8 +589,14 @@ public static class Views {
         main.transform.position = new Vector3(s.View.x + holder.position.x, s.View.y + holder.position.y, game.z);
         moved = true; placed = main.transform.position;
         // The dark rim around a Knight is a picture the size of the screen. One per view, in the middle of those who share it.
-        Vector2 mid = Vector2.zero; int n = 0;
-        foreach (var o in Coop.Slots) if (o.Weight > 0f && !Differ(o, s)) { mid += o.Focus; n++; }
+        Vector2 low = s.Focus, high = s.Focus; int n = 0;
+        foreach (var o in Coop.Slots) if (o.Weight > 0f) {
+            if (!Differ(o, s)) n++;
+            // As the pictures part it draws in little by little: half of the screen would go dark at once.
+            var at = Vector2.Lerp(o.Focus, s.Focus, Differ(o, s) ? (o.View - s.View).magnitude / HX : 0f);
+            low = Vector2.Min(low, at); high = Vector2.Max(high, at);
+        }
+        var mid = (low + high) / 2f;
         foreach (var o in Coop.Slots) {
             if (o.Hero == null || o.Hero.vignette == null) continue;
             var t = o.Hero.vignette.transform;
@@ -511,7 +608,7 @@ public static class Views {
                 continue;
             }
             bool alone = !Coop.Joined || n == 0 || empty; // in cutscenes it stays with the Knight, who is far away
-            t.position = alone ? new Vector3(o.Hero.transform.position.x, o.Hero.transform.position.y, t.position.z) : new Vector3(mid.x / n, mid.y / n, t.position.z);
+            t.position = alone ? new Vector3(o.Hero.transform.position.x, o.Hero.transform.position.y, t.position.z) : new Vector3(mid.x, mid.y, t.position.z);
             t.localScale = vignette * Zoom.Now;
         }
     }
@@ -655,7 +752,7 @@ public static class Zoom {
     private static float Need(List<Slot> viewers) {
         if (viewers.Count < 2) return 1f;
         float l = float.MaxValue, r = float.MinValue, b = float.MaxValue, t = float.MinValue;
-        foreach (var s in viewers) { l = Mathf.Min(l, s.Focus.x); r = Mathf.Max(r, s.Focus.x); b = Mathf.Min(b, s.Focus.y); t = Mathf.Max(t, s.Focus.y); }
+        foreach (var s in viewers) { l = Mathf.Min(l, s.Steady.x); r = Mathf.Max(r, s.Steady.x); b = Mathf.Min(b, s.Steady.y); t = Mathf.Max(t, s.Steady.y); }
         // Along an axis where the whole room is visible there is nothing to gain.
         var cc = GameCameras.instance.cameraController;
         float x = Mathf.Min((r - l) * 1.04f / Views.HX, cc.sceneWidth / (2 * Views.HX)), y = Mathf.Min((t - b) * 1.04f / Views.HY, cc.sceneHeight / (2 * Views.HY));
